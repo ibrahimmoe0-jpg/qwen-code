@@ -33,6 +33,7 @@
         width: min(100%, 1080px);
         aspect-ratio: 3/2;
         image-rendering: pixelated;
+        touch-action: none;
         background: #000;
         border: 3px solid #2a2440;
         border-radius: 4px;
@@ -65,7 +66,8 @@
         <kbd>J</kbd> &nbsp; <b>Ki Blast</b> <kbd>K</kbd> (hold for Kamehameha)
         &nbsp; <b>Dash</b> <kbd>L</kbd> &nbsp; <b>Fly</b> <kbd>F</kbd> &nbsp;
         <b>Charge Ki</b> hold <kbd>Space</kbd> &nbsp; <b>Transform</b>
-        <kbd>T</kbd> &nbsp; <b>Stats</b> <kbd>Tab</kbd> &nbsp;
+        <kbd>T</kbd> &nbsp; <b>Guard</b> hold <kbd>Shift</kbd> &nbsp;
+        <b>Stats</b> <kbd>Tab</kbd> &nbsp; <b>Pause</b> <kbd>Esc</kbd> &nbsp;
         <b>Talk / Continue</b> <kbd>Enter</kbd><br />
         Unofficial fan game in the style of Dragon Ball Z: Buu's Fury, following
         the Dragon Ball Super sagas. Goku's sprites and the dialog portraits are
@@ -82,11 +84,12 @@
       const W = cv.width,
         H = cv.height,
         TS = 48,
-        SC = 3,
-        PAD = 6,
-        SH = 24 + PAD;
+        SC = 3;
       const keys = {},
-        pressed = {};
+        pressed = {},
+        kb = {},
+        pad = {},
+        touch = {};
       addEventListener('keydown', (e) => {
         if (
           [
@@ -100,14 +103,162 @@
         )
           e.preventDefault();
         if (!keys[e.code]) pressed[e.code] = true;
-        keys[e.code] = true;
+        kb[e.code] = true;
+        ensureAC();
       });
       addEventListener('keyup', (e) => {
-        keys[e.code] = false;
+        kb[e.code] = false;
       });
       addEventListener('blur', () => {
-        for (const k in keys) keys[k] = false;
+        for (const k in kb) kb[k] = false;
       });
+      function mergeKeys() {
+        for (const k of new Set([
+          ...Object.keys(kb),
+          ...Object.keys(pad),
+          ...Object.keys(touch),
+        ]))
+          keys[k] = !!(kb[k] || pad[k] || touch[k]);
+      }
+      function pollGamepad() {
+        const gps = navigator.getGamepads ? navigator.getGamepads() : [];
+        let gp = null;
+        for (const g of gps || [])
+          if (g && g.connected) {
+            gp = g;
+            break;
+          }
+        if (!gp) return;
+        const ax = gp.axes[0] || 0,
+          ay = gp.axes[1] || 0,
+          b = (i) => !!(gp.buttons[i] && gp.buttons[i].pressed);
+        const map = {
+          KeyA: ax < -0.4 || b(14),
+          KeyD: ax > 0.4 || b(15),
+          KeyW: ay < -0.4 || b(12),
+          KeyS: ay > 0.4 || b(13),
+          KeyJ: b(0),
+          KeyK: b(1),
+          KeyL: b(2),
+          KeyF: b(3),
+          KeyT: b(4),
+          Space: b(5),
+          ShiftLeft: b(6) || b(7),
+          Enter: b(9),
+          Tab: b(8),
+          Escape: b(16),
+        };
+        for (const k in map) {
+          if (map[k] && !pad[k]) pressed[k] = true;
+          pad[k] = map[k];
+        }
+      }
+      // on-screen controls for touch screens
+      const TOUCH_BTNS = [
+        { code: 'KeyJ', label: 'PUNCH', x: 648, y: 418, r: 30 },
+        { code: 'KeyK', label: 'KI', x: 692, y: 352, r: 26 },
+        { code: 'KeyL', label: 'DASH', x: 578, y: 372, r: 22 },
+        { code: 'ShiftLeft', label: 'GUARD', x: 620, y: 318, r: 20 },
+        { code: 'KeyF', label: 'FLY', x: 672, y: 282, r: 18 },
+        { code: 'Space', label: 'CHARGE', x: 540, y: 430, r: 22 },
+        { code: 'KeyT', label: 'FORM', x: 696, y: 222, r: 16 },
+        { code: 'Tab', label: 'STATS', x: 360, y: 20, r: 14 },
+        { code: 'Escape', label: 'PAUSE', x: 400, y: 20, r: 14 },
+      ];
+      const STICK = { x: 92, y: 388, r: 52, id: null, dx: 0, dy: 0 };
+      const touchPointers = new Map();
+      function canvasPos(ev) {
+        const rc = cv.getBoundingClientRect();
+        return [
+          ((ev.clientX - rc.left) * W) / rc.width,
+          ((ev.clientY - rc.top) * H) / rc.height,
+        ];
+      }
+      function setStick(x, y) {
+        let dx = x - STICK.x,
+          dy = y - STICK.y;
+        const l = Math.hypot(dx, dy);
+        if (l > STICK.r) {
+          dx = (dx / l) * STICK.r;
+          dy = (dy / l) * STICK.r;
+        }
+        STICK.dx = dx;
+        STICK.dy = dy;
+        const th = STICK.r * 0.3;
+        touch.KeyA = dx < -th;
+        touch.KeyD = dx > th;
+        touch.KeyW = dy < -th;
+        touch.KeyS = dy > th;
+      }
+      cv.addEventListener('pointerdown', (ev) => {
+        ensureAC();
+        if (ev.pointerType === 'mouse' && !G.touchUsed) return;
+        G.touchUsed = true;
+        ev.preventDefault();
+        cv.setPointerCapture(ev.pointerId);
+        const [x, y] = canvasPos(ev);
+        const btn = TOUCH_BTNS.find(
+          (b) => Math.hypot(x - b.x, y - b.y) < b.r + 8,
+        );
+        if (btn) {
+          touchPointers.set(ev.pointerId, btn.code);
+          if (!touch[btn.code]) pressed[btn.code] = true;
+          touch[btn.code] = true;
+          return;
+        }
+        if (
+          STICK.id === null &&
+          x < W / 2 &&
+          y > H / 2 &&
+          G.state === 'play' &&
+          !G.dialog &&
+          !G.paused &&
+          !G.menu
+        ) {
+          STICK.id = ev.pointerId;
+          setStick(x, y);
+          return;
+        }
+        pressed.Enter = true;
+      });
+      cv.addEventListener('pointermove', (ev) => {
+        if (ev.pointerId === STICK.id) setStick(...canvasPos(ev));
+      });
+      const endPointer = (ev) => {
+        if (ev.pointerId === STICK.id) {
+          STICK.id = null;
+          STICK.dx = STICK.dy = 0;
+          touch.KeyA = touch.KeyD = touch.KeyW = touch.KeyS = false;
+        }
+        const code = touchPointers.get(ev.pointerId);
+        if (code) {
+          touch[code] = false;
+          touchPointers.delete(ev.pointerId);
+        }
+      };
+      cv.addEventListener('pointerup', endPointer);
+      cv.addEventListener('pointercancel', endPointer);
+      function drawTouch() {
+        ctx.globalAlpha = 0.35;
+        ctx.fillStyle = '#000';
+        ctx.beginPath();
+        ctx.arc(STICK.x, STICK.y, STICK.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(STICK.x + STICK.dx, STICK.y + STICK.dy, 20, 0, Math.PI * 2);
+        ctx.fill();
+        for (const b of TOUCH_BTNS) {
+          ctx.fillStyle = touch[b.code] ? '#ffe050' : '#000';
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 0.9;
+        for (const b of TOUCH_BTNS)
+          text(b.label, b.x, b.y + 4, b.r > 18 ? 10 : 8, '#fff', 'center');
+        ctx.globalAlpha = 1;
+      }
       const rnd = (a, b) => a + Math.random() * (b - a),
         clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
       function mulberry(seed) {
@@ -121,7 +272,27 @@
       }
 
       let AC = null;
+      const AUDIO = { music: true, sfx: true };
+      try {
+        Object.assign(
+          AUDIO,
+          JSON.parse(localStorage.getItem('superfury.audio') || '{}'),
+        );
+      } catch (e) {}
+      function saveAudio() {
+        try {
+          localStorage.setItem('superfury.audio', JSON.stringify(AUDIO));
+        } catch (e) {}
+      }
+      function ensureAC() {
+        try {
+          if (!AC)
+            AC = new (window.AudioContext || window.webkitAudioContext)();
+          if (AC.state === 'suspended') AC.resume();
+        } catch (e) {}
+      }
       function beep(f, d, type = 'square', vol = 0.04) {
+        if (!AUDIO.sfx) return;
         try {
           if (!AC)
             AC = new (window.AudioContext || window.webkitAudioContext)();
@@ -139,473 +310,728 @@
         } catch (e) {}
       }
 
-      // ---------- pixel sprites (16x24 bodies, 3/4 overhead view) ----------
-      const BODY = {
-        down: {
-          idle: [
-            '................',
-            '................',
-            '.....oooooo.....',
-            '....osssssso....',
-            '....osssssso....',
-            '....osesseso....',
-            '....ossssSso....',
-            '....oSssssSo....',
-            '.....oSSSSo.....',
-            '......osso......',
-            '...otttxxttto...',
-            '.otottttttttoto.',
-            '.otottttttttoto.',
-            '.otoTttttttToto.',
-            '.oxottttttttoxo.',
-            '.osobbbbbbbboso.',
-            '...oppppppppo...',
-            '...opppoopppo...',
-            '...opppoopppo...',
-            '...oPppooPppo...',
-            '...oPppooPppo...',
-            '...owwwoowwwo...',
-            '...owwwoowwwo...',
-            '...oooooooooo...',
-          ],
-          attack: [
-            '................',
-            '................',
-            '.....oooooo.....',
-            '....osssssso....',
-            '....osssssso....',
-            '....osesseso....',
-            '....ossssSso....',
-            '....oSssssSo....',
-            '.....oSSSSo.....',
-            '......osso......',
-            '...otttxxttto...',
-            '.otottttttttoto.',
-            '.otottttttttoto.',
-            '.otoTttttttToto.',
-            '.oxottttttttoxo.',
-            '.osobbbbbbbbosso',
-            '...opppppppposso',
-            '...opppoopppo.oo',
-            '...opppoopppo...',
-            '...oPppooPppo...',
-            '...oPppooPppo...',
-            '...owwwoowwwo...',
-            '...owwwoowwwo...',
-            '...oooooooooo...',
-          ],
+      let noiseBuf = null;
+      function noise(d, vol, freq, type = 'bandpass', at = 0) {
+        if (!AUDIO.sfx || !AC) return;
+        try {
+          if (!noiseBuf) {
+            noiseBuf = AC.createBuffer(1, AC.sampleRate * 0.5, AC.sampleRate);
+            const data = noiseBuf.getChannelData(0);
+            for (let i = 0; i < data.length; i++)
+              data[i] = Math.random() * 2 - 1;
+          }
+          const src = AC.createBufferSource(),
+            flt = AC.createBiquadFilter(),
+            g = AC.createGain(),
+            t = AC.currentTime + at;
+          src.buffer = noiseBuf;
+          flt.type = type;
+          flt.frequency.value = freq;
+          g.gain.setValueAtTime(vol, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + d);
+          src.connect(flt).connect(g).connect(AC.destination);
+          src.start(t);
+          src.stop(t + d);
+        } catch (e) {}
+      }
+      function sfx(name) {
+        if (!AUDIO.sfx) return;
+        ensureAC();
+        switch (name) {
+          case 'punch':
+            beep(160, 0.07, 'square', 0.035);
+            noise(0.06, 0.08, 900);
+            break;
+          case 'kihit':
+            beep(520, 0.08, 'square', 0.03);
+            noise(0.08, 0.06, 2400, 'highpass');
+            break;
+          case 'hurt':
+            beep(110, 0.18, 'sawtooth', 0.045);
+            noise(0.12, 0.09, 600);
+            break;
+          case 'ki':
+            beep(1100, 0.1, 'sine', 0.05);
+            noise(0.05, 0.03, 3000, 'highpass');
+            break;
+          case 'kame':
+            beep(180, 0.7, 'sawtooth', 0.07);
+            noise(0.6, 0.08, 1200);
+            beep(900, 0.5, 'sine', 0.03);
+            break;
+          case 'dash':
+            noise(0.1, 0.05, 2000, 'highpass');
+            break;
+          case 'senzu':
+            [880, 1100, 1320].forEach((f, i) =>
+              setTimeout(() => beep(f, 0.12, 'triangle', 0.04), i * 70),
+            );
+            break;
+          case 'levelup':
+            [523, 659, 784, 1047].forEach((f, i) =>
+              setTimeout(() => beep(f, 0.18, 'triangle', 0.05), i * 90),
+            );
+            break;
+          case 'transform':
+            [330, 440, 554, 659, 880].forEach((f, i) =>
+              setTimeout(() => beep(f, 0.25, 'sawtooth', 0.04), i * 60),
+            );
+            noise(0.8, 0.05, 500);
+            break;
+          case 'boss':
+            beep(70, 0.9, 'sawtooth', 0.08);
+            noise(0.8, 0.1, 300, 'lowpass');
+            break;
+          case 'guard':
+            beep(900, 0.05, 'triangle', 0.03);
+            noise(0.04, 0.05, 2500, 'highpass');
+            break;
+          default:
+            beep(700, 0.05, 'square', 0.02);
+        }
+      }
+      // ---------- music: short original chiptune loops, one per saga ----------
+      const TUNES = {
+        title: {
+          bpm: 126,
+          lead: 'G4 - C5 - E5 - G5 - E5 - C5 - D5 - - - F4 - A4 - C5 - F5 - E5 - D5 - C5 - - -'.split(
+            ' ',
+          ),
+          bass: 'C2 - - - C2 - - - F2 - - - G2 - - -'.split(' '),
         },
-        side: {
-          idle: [
-            '................',
-            '................',
-            '.....oooooo.....',
-            '....osssssso....',
-            '....osssssso....',
-            '....ossssseo....',
-            '....ossssSso....',
-            '....oSsssSso....',
-            '.....oSSSSo.....',
-            '......osso......',
-            '....ottttxto....',
-            '....otttTTto....',
-            '....otttTTto....',
-            '....otttTTto....',
-            '....otttxxto....',
-            '....obbbssbo....',
-            '....oppppppo....',
-            '....oppppppo....',
-            '....oppPoppo....',
-            '....oppPoppo....',
-            '....oPPPoPPo....',
-            '....owwwowwo....',
-            '....owwwowwo....',
-            '....oooooooo....',
-          ],
-          attack: [
-            '................',
-            '................',
-            '.....oooooo.....',
-            '....osssssso....',
-            '....osssssso....',
-            '....ossssseo....',
-            '....ossssSso....',
-            '....oSsssSso....',
-            '.....oSSSSo.....',
-            '......osso......',
-            '....ottttxto....',
-            '....otttttto....',
-            '....otttttttxsso',
-            '....ottttttooooo',
-            '....ottttTto....',
-            '....obbbbbbo....',
-            '....oppppppo....',
-            '....oppppppo....',
-            '....oppPoppo....',
-            '....oppPoppo....',
-            '....oPPPoPPo....',
-            '....owwwowwo....',
-            '....owwwowwo....',
-            '....oooooooo....',
-          ],
+        party: {
+          bpm: 150,
+          lead: 'C5 E5 G5 E5 A5 G5 E5 C5 D5 F5 A5 F5 G5 E5 D5 C5 E5 G5 C6 G5 A5 G5 E5 D5 F5 A5 G5 F5 E5 D5 C5 -'.split(
+            ' ',
+          ),
+          bass: 'C3 - C3 - A2 - A2 - F2 - F2 - G2 - G2 -'.split(' '),
         },
-        up: {
-          idle: [
-            '................',
-            '................',
-            '.....oooooo.....',
-            '....osssssso....',
-            '....osssssso....',
-            '....osssssso....',
-            '....osssssso....',
-            '....oSssssSo....',
-            '.....oSSSSo.....',
-            '......osso......',
-            '...otttttttto...',
-            '.otottttttttoto.',
-            '.otottttttttoto.',
-            '.otoTttttttToto.',
-            '.oxottttttttoxo.',
-            '.osobbbbbbbboso.',
-            '...oppppppppo...',
-            '...opppoopppo...',
-            '...opppoopppo...',
-            '...oPppooPppo...',
-            '...oPppooPppo...',
-            '...owwwoowwwo...',
-            '...owwwoowwwo...',
-            '...oooooooooo...',
-          ],
-          attack: [
-            '................',
-            '................',
-            '.....oooooo.....',
-            '....osssssso....',
-            '....osssssso....',
-            '....ossssssoosso',
-            '....ossssssoosso',
-            '....oSssssSooxxo',
-            '.....oSSSSo.otto',
-            '......osso..otto',
-            '...ottttttttotto',
-            '.otottttttttotto',
-            '.otottttttttoo..',
-            '.otoTttttttTo...',
-            '.oxotttttttto...',
-            '.osobbbbbbbbo...',
-            '...oppppppppo...',
-            '...opppoopppo...',
-            '...opppoopppo...',
-            '...oPppooPppo...',
-            '...oPppooPppo...',
-            '...owwwoowwwo...',
-            '...owwwoowwwo...',
-            '...oooooooooo...',
-          ],
+        ice: {
+          bpm: 116,
+          lead: 'E5 - D5 - B4 - - - C5 - B4 - G4 - - - A4 - B4 - C5 - - - B4 - A4 - E4 - - -'.split(
+            ' ',
+          ),
+          bass: 'E2 - - - E2 - - - C2 - - - C2 - - - A1 - - - A1 - - - B1 - - - B1 - - -'.split(
+            ' ',
+          ),
+        },
+        arena: {
+          bpm: 160,
+          lead: 'D5 D5 F5 D5 A5 - G5 F5 D5 D5 F5 D5 C6 - A5 G5 D5 D5 F5 D5 A5 - G5 F5 E5 F5 G5 A5 C6 - A5 -'.split(
+            ' ',
+          ),
+          bass: 'D2 D2 D3 D2 D2 D2 D3 D2 C2 C2 C3 C2 A1 A1 A2 A1'.split(' '),
+        },
+        ruins: {
+          bpm: 100,
+          lead: 'A4 - - C5 - B4 - - A4 - - E4 - - - - F4 - - A4 - G4 - - F4 - - E4 - - - -'.split(
+            ' ',
+          ),
+          bass: 'A1 - - - A1 - - - F1 - - - E1 - - -'.split(' '),
+        },
+        void: {
+          bpm: 140,
+          lead: 'E5 - G5 - A5 - B5 - A5 - G5 - E5 - - - D5 - E5 - G5 - E5 - D5 - B4 - - - - -'.split(
+            ' ',
+          ),
+          bass: 'E2 - E2 - E2 - E2 - C2 - C2 - C2 - C2 - D2 - D2 - D2 - D2 - B1 - B1 - B1 - B1 -'.split(
+            ' ',
+          ),
         },
       };
-      const HAIR = {
-        bald: {},
-        spiky: {
-          down: {
-            rows: [
-              '....o..oo..o....',
-              '...oho.hh.oho...',
-              '..ohhhohhohhho..',
-              '.ohhhhhhhhhhhho.',
-              '.ohhHhhhhhhHhho.',
-              '..oh........ho..',
-              '...o........o...',
-            ],
-          },
-          side: {
-            rows: [
-              '..o..o..o.......',
-              '.ohoohoohoo.....',
-              '.ohhhhhhhhhoo...',
-              'ohhhhhhhhhhhhho.',
-              '.ohhhhhhhhhhhho.',
-              '.ohhho..........',
-              '..ohho..........',
-              '...oo...........',
-            ],
-          },
-          up: {
-            rows: [
-              '....o..oo..o....',
-              '...oho.hh.oho...',
-              '..ohhhohhohhho..',
-              '.ohhhhhhhhhhhho.',
-              '.ohhhhhhhhhhhho.',
-              '..ohhhhhhhhhho..',
-              '...ohhhhhhhho...',
-              '....ohHHHHho....',
-              '.....oHHHHo.....',
-            ],
-          },
-        },
-        cap: {
-          all: {
-            y0: 1,
-            rows: [
-              '......oooo......',
-              '.....ohhhhho....',
-              '....ohhhhhhho...',
-              '....oHHHHHHHo...',
-            ],
-          },
-          up: {
-            y0: 1,
-            rows: [
-              '......oooo......',
-              '.....ohhhhho....',
-              '....ohhhhhhho...',
-              '....ohhhhhhho...',
-              '....ohhhhhho....',
-              '....oHHHHHHo....',
-              '.....oHHHHo.....',
-            ],
-          },
-        },
-        long: {
-          down: {
-            y0: 1,
-            rows: [
-              '......oooo......',
-              '.....ohhhhho....',
-              '....ohhhhhhho...',
-              '...ohhhhhhhhho..',
-              '..ohho....ohho..',
-              '..ohho....ohho..',
-              '..ohho....ohho..',
-              '..ohho....ohho..',
-              '..ohho....ohho..',
-              '..ohho....ohho..',
-              '...oo......oo...',
-            ],
-          },
-          side: {
-            y0: 1,
-            rows: [
-              '......oooo......',
-              '.....ohhhhho....',
-              '....ohhhhhhhho..',
-              '...ohhhhhhhhho..',
-              '..ohhho.........',
-              '..ohhho.........',
-              '..ohhho.........',
-              '..ohhho.........',
-              '..ohHHo.........',
-              '...ohho.........',
-              '....oo..........',
-            ],
-          },
-          up: {
-            y0: 1,
-            rows: [
-              '......oooo......',
-              '.....ohhhhho....',
-              '....ohhhhhhho...',
-              '...ohhhhhhhhho..',
-              '...ohhhhhhhhho..',
-              '...ohhhhhhhhho..',
-              '...ohhhhhhhhho..',
-              '...ohhhhhhhhho..',
-              '...ohHHHHHHHho..',
-              '....ohhhhhhho...',
-              '.....oooooo.....',
-            ],
-          },
-        },
-        catears: {
-          all: {
-            rows: [
-              '....oo....oo....',
-              '....oho..oho....',
-              '...ohhho.ohhho..',
-              '...oHhho.ohhHo..',
-              '....ooo...ooo...',
-            ],
-          },
-          side: {
-            rows: [
-              '....oo.oo.......',
-              '....ohooho......',
-              '...ohhhohhho....',
-              '...oHhhoHhho....',
-              '....ooo.ooo.....',
-            ],
-          },
-        },
-        longears: {
-          all: {
-            y0: -4,
-            rows: [
-              '....oo....oo....',
-              '....oho..oho....',
-              '....oho..oho....',
-              '....oho..oho....',
-              '....oho..oho....',
-              '....oho..oho....',
-              '...ohhho.ohhho..',
-              '...oHhho.ohhHo..',
-              '....ooo...ooo...',
-            ],
-          },
-          side: {
-            y0: -4,
-            rows: [
-              '....oo.oo.......',
-              '....ohooho......',
-              '....ohooho......',
-              '....ohooho......',
-              '....ohooho......',
-              '....ohooho......',
-              '...ohhhohhho....',
-              '...oHhhoHhho....',
-              '....ooo.ooo.....',
-            ],
-          },
-        },
-        bearears: {
-          all: {
-            y0: 1,
-            rows: [
-              '...ooo....ooo...',
-              '..ohhho..ohhho..',
-              '..ohHho..ohHho..',
-              '...ooo....ooo...',
-            ],
-          },
-        },
-        horns: {
-          all: {
-            rows: [
-              '...oo......oo...',
-              '..ohho....ohho..',
-              '..ohhho..ohhho..',
-              '...ohho..ohho...',
-              '....oo....oo....',
-            ],
-          },
-        },
-        mohawk: {
-          down: {
-            rows: [
-              '......oooo......',
-              '.....ohhhho.....',
-              '.....ohhhho.....',
-              '.....oHhhHo.....',
-              '......oooo......',
-            ],
-          },
-          side: {
-            rows: [
-              '....oooooo......',
-              '...ohhhhhho.....',
-              '...ohhhhhhho....',
-              '....oHhhhhHo....',
-              '.....oooooo.....',
-            ],
-          },
-          up: {
-            rows: [
-              '......oooo......',
-              '.....ohhhho.....',
-              '.....ohhhho.....',
-              '.....ohhhho.....',
-              '.....ohhhho.....',
-              '.....ohhhho.....',
-              '.....oHhhHo.....',
-              '......oooo......',
-            ],
-          },
-        },
-      };
-      const EXTRA = {
-        gem: {
-          down: {
-            y0: 3,
-            rows: [
-              '.......gg.......',
-              '................',
-              '................',
-              '................',
-              '................',
-              '................',
-              '................',
-              '................',
-              '................',
-              '.......gg.......',
-            ],
-          },
-          side: {
-            y0: 3,
-            rows: [
-              '........gg......',
-              '................',
-              '................',
-              '................',
-              '................',
-              '................',
-              '................',
-              '................',
-              '................',
-              '........g.......',
-            ],
-          },
-        },
-        mustache: {
-          down: { y0: 7, rows: ['.....mmmmmm.....'] },
-          side: { y0: 7, rows: ['........mmmm....'] },
-        },
-      };
-      (function checkArt() {
-        const bad = [];
-        const chk = (rows, n) =>
-          rows.forEach((r, i) => {
-            if (r.length !== 16) bad.push(n + '#' + i + ':' + r.length);
-          });
-        for (const d in BODY)
-          for (const f in BODY[d]) chk(BODY[d][f], 'body.' + d + '.' + f);
-        for (const h in HAIR)
-          for (const d in HAIR[h]) chk(HAIR[h][d].rows, 'hair.' + h + '.' + d);
-        for (const e in EXTRA)
-          for (const d in EXTRA[e])
-            chk(EXTRA[e][d].rows, 'extra.' + e + '.' + d);
-        if (bad.length) console.warn('sprite rows not 16 wide:', bad);
-      })();
-
+      const MUSIC = { cur: null, seq: null, step: 0, next: 0, timer: null };
+      function noteFreq(n) {
+        const m = /^([A-G])(#?)(\d)$/.exec(n);
+        if (!m) return 0;
+        const idx =
+          { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1]] + (m[2] ? 1 : 0);
+        return 440 * Math.pow(2, (idx - 9) / 12 + (+m[3] - 4));
+      }
+      function tone(f, at, d, type, vol) {
+        const o = AC.createOscillator(),
+          g = AC.createGain();
+        o.type = type;
+        o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.linearRampToValueAtTime(vol, at + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + d);
+        o.connect(g).connect(AC.destination);
+        o.start(at);
+        o.stop(at + d + 0.02);
+      }
+      function playMusic(name) {
+        MUSIC.cur = name;
+        MUSIC.seq = TUNES[name] || null;
+        MUSIC.step = 0;
+        MUSIC.next = 0;
+        if (!MUSIC.timer) MUSIC.timer = setInterval(musicTick, 60);
+      }
+      function musicTick() {
+        if (
+          !AUDIO.music ||
+          !MUSIC.seq ||
+          !AC ||
+          AC.state !== 'running' ||
+          document.hidden
+        )
+          return;
+        try {
+          const t = AC.currentTime;
+          if (MUSIC.next < t) MUSIC.next = t + 0.05;
+          const spb = 30 / (MUSIC.seq.bpm * (G.boss ? 1.15 : 1));
+          while (MUSIC.next < t + 0.25) {
+            const i = MUSIC.step,
+              L = MUSIC.seq.lead,
+              B = MUSIC.seq.bass,
+              ln = L[i % L.length],
+              bn = B[i % B.length];
+            if (ln && ln !== '-')
+              tone(noteFreq(ln), MUSIC.next, spb * 0.9, 'square', 0.022);
+            if (bn && bn !== '-')
+              tone(noteFreq(bn), MUSIC.next, spb * 1.8, 'triangle', 0.045);
+            if (i % 2 === 0)
+              noise(
+                0.03,
+                i % 8 === 0 ? 0.03 : 0.015,
+                6000,
+                'highpass',
+                MUSIC.next - t,
+              );
+            MUSIC.next += spb;
+            MUSIC.step++;
+          }
+        } catch (e) {}
+      }
+      function toggleMusic() {
+        AUDIO.music = !AUDIO.music;
+        saveAudio();
+        showMsg('Music ' + (AUDIO.music ? 'on' : 'off'), 1.2);
+      }
+      function toggleSfx() {
+        AUDIO.sfx = !AUDIO.sfx;
+        saveAudio();
+        showMsg('Sound effects ' + (AUDIO.sfx ? 'on' : 'off'), 1.2);
+      }
+      // ---------- save / continue ----------
+      const SAVE = { data: null };
+      try {
+        SAVE.data = JSON.parse(
+          localStorage.getItem('superfury.save') || 'null',
+        );
+      } catch (e) {}
+      function saveGame() {
+        const d = { saga: G.saga, kills: G.kills };
+        for (const k of [
+          'lvl',
+          'exp',
+          'expNext',
+          'pts',
+          'str',
+          'pow',
+          'end',
+          'spd',
+          'maxHp',
+          'maxKi',
+          'maxForm',
+        ])
+          d[k] = P[k];
+        SAVE.data = d;
+        try {
+          localStorage.setItem('superfury.save', JSON.stringify(d));
+        } catch (e) {}
+      }
+      function continueGame() {
+        const d = SAVE.data;
+        P = newPlayer();
+        for (const k in d) if (k in P) P[k] = d[k];
+        P.hp = P.maxHp;
+        P.ki = P.maxKi;
+        G.kills = d.kills || 0;
+        startSaga(Math.min(d.saga || 0, SAGAS.length - 1));
+      }
+      // ---------- original pixel sprites for everyone but Goku (3/4 view, native 36x40, drawn at 2x) ----------
       function shade(hex, k) {
         const n = parseInt(hex.slice(1), 16);
         return `rgb(${Math.round((n >> 16) * k)},${Math.round(((n >> 8) & 255) * k)},${Math.round((n & 255) * k)})`;
       }
-      function makeSpec(o) {
-        const hc = o.hairColor || o.skin;
-        const pal = {
-          o: o.outline || '#1a1020',
-          s: o.skin,
-          S: shade(o.skin, 0.78),
-          t: o.top,
-          T: shade(o.top, 0.78),
-          p: o.pants,
-          P: shade(o.pants, 0.78),
-          b: o.belt || shade(o.pants, 0.6),
-          w: o.boots || o.belt || shade(o.pants, 0.5),
-          x: o.accent || o.belt || o.top,
-          h: hc,
-          H: shade(hc, 0.72),
-          e: '#141414',
-          g: o.gem || '#8040c0',
-          m: '#f4f4f4',
+      const S2W = 36,
+        S2H = 40,
+        S2G = 36,
+        S2CX = 18;
+      function hexRgb(h) {
+        const n = parseInt(h.slice(1), 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      }
+      function mul(c, k) {
+        return c.map((v) => Math.max(0, Math.min(255, Math.round(v * k))));
+      }
+      function mulHex(h, k) {
+        const c = mul(hexRgb(h), k);
+        return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+      }
+      function makePal(o) {
+        const hair = o.hairColor || o.skin,
+          belt = o.belt || mulHex(o.pants, 0.6),
+          boots = o.boots || belt,
+          accent = o.accent || belt;
+        const m = {
+          skin: o.skin,
+          hair,
+          top: o.top,
+          pants: o.pants,
+          belt,
+          boots,
+          accent,
+          gem: o.gem || '#8040c0',
+          coat: o.coat || o.top,
         };
+        const pal = {};
+        for (const k in m) {
+          const c = hexRgb(m[k]);
+          pal[k] = {
+            base: c,
+            shade: mul(c, 0.72),
+            light: mul(c, 1.18),
+            out: [
+              Math.round(c[0] * 0.36),
+              Math.round(c[1] * 0.32),
+              Math.round(c[2] * 0.4),
+            ],
+          };
+        }
+        pal.dark = {
+          base: [24, 16, 24],
+          shade: [24, 16, 24],
+          light: [48, 48, 48],
+          out: [24, 16, 24],
+        };
+        pal.white = {
+          base: [248, 248, 248],
+          shade: [200, 200, 208],
+          light: [255, 255, 255],
+          out: [96, 96, 104],
+        };
+        return pal;
+      }
+      // z order: 1 legs, 2 torso, 3 arms, 4 head, 5 hair, 6 extras
+      function renderSprite2(spec, dir, frame) {
+        const pal = makePal(spec),
+          W = S2W,
+          H = S2H,
+          cx = S2CX,
+          G = S2G;
+        const col = new Array(W * H).fill(null),
+          zb = new Uint8Array(W * H),
+          mat = new Array(W * H).fill(null),
+          noOut = new Uint8Array(W * H);
+        const set = (x, y, m, z, t = 'base', flag = 0) => {
+          if (x < 0 || y < 0 || x >= W || y >= H) return;
+          const i = y * W + x;
+          col[i] = pal[m][t];
+          zb[i] = z;
+          mat[i] = m;
+          noOut[i] = flag;
+        };
+        const clear = (x, y) => {
+          if (x < 0 || y < 0 || x >= W || y >= H) return;
+          const i = y * W + x;
+          col[i] = null;
+          zb[i] = 0;
+          mat[i] = null;
+        };
+        const box = (x, y, w, h, m, z, shade = true) => {
+          for (let yy = y; yy < y + h; yy++)
+            for (let xx = x; xx < x + w; xx++) {
+              let t = 'base';
+              if (shade && w >= 4 && h >= 4) {
+                if (xx === x + w - 2 || yy === y + h - 2) t = 'shade';
+                if (
+                  (xx === x + 1 && yy === y + 1) ||
+                  (xx === x + 2 && yy === y + 1)
+                )
+                  t = 'light';
+              }
+              set(xx, yy, m, z, t);
+            }
+        };
+        const ex = spec.extras || [];
+        const wide = spec.wide ? 1 : 0,
+          side = dir === 'side',
+          up = dir === 'up';
+        const tw = side ? 8 + 2 * wide : 11 + 4 * wide,
+          hw = 9 + 2 * wide,
+          lw = 4 + wide;
+        let legL = 0,
+          legR = 0,
+          armL = 0,
+          armR = 0,
+          bob = 0,
+          lean = 0,
+          eyesClosed = false,
+          punch = false,
+          windup = false,
+          spread = 0;
+        if (frame === 'walkA') {
+          legL = 1;
+          legR = -1;
+          armL = -1;
+          armR = 1;
+          spread = 1;
+        } else if (frame === 'walkB') {
+          legL = -1;
+          legR = 1;
+          armL = 1;
+          armR = -1;
+          spread = -1;
+        } else if (frame === 'idle2') {
+          bob = 1;
+        } else if (frame === 'attack') {
+          punch = true;
+        } else if (frame === 'windup') {
+          windup = true;
+        } else if (frame === 'hurt') {
+          lean = side ? -1 : 0;
+          eyesClosed = true;
+          armL = -2;
+          armR = -2;
+          bob = 1;
+        }
+        const th = 8,
+          ty = 22 + bob,
+          tx = cx - Math.floor(tw / 2) + lean,
+          legTop = 30;
+        // legs
+        const leg = (x, dy, w) => {
+          box(
+            x,
+            legTop + Math.min(0, dy),
+            w,
+            G - legTop + 1 + Math.abs(dy),
+            'pants',
+            1,
+          );
+          box(x - (w >= 5 ? 0 : 0), G - 1 + dy, w + 1, 3, 'boots', 1, false);
+        };
+        if (!side) {
+          leg(cx - lw - 1, legL, lw);
+          leg(cx + 1, legR, lw);
+        } else {
+          const bx = cx - 3 + lean,
+            fx = cx - 1 + lean;
+          box(bx - spread, legTop, lw, G - legTop + 1, 'pants', 1);
+          box(bx - spread * 2, G - 1, lw + 1, 3, 'boots', 1, false);
+          box(fx + spread, legTop, lw, G - legTop + 1, 'pants', 1);
+          box(fx + spread * 2, G - 1, lw + 1, 3, 'boots', 1, false);
+        }
+        // coat (long jacket over the legs)
+        if (ex.includes('coat')) {
+          box(tx, ty + th - 2, tw, 9, 'coat', 2);
+          for (let yy = ty + th - 2; yy < ty + th + 7; yy++)
+            set(cx + lean, yy, 'coat', 2, 'shade');
+        }
+        // torso: shoulders a little wider, waist a little narrower
+        box(tx, ty, tw, th, 'top', 2);
+        box(tx - 1, ty, 1, 3, 'top', 2, false);
+        box(tx + tw, ty, 1, 3, 'top', 2, false);
+        clear(tx, ty + th - 1);
+        clear(tx + tw - 1, ty + th - 1);
+        box(tx + 1, ty + th - 2, tw - 2, 2, 'belt', 2, false);
+        if (!up && !side && spec.accent) {
+          box(cx - 1 + lean, ty, 3, 1, 'accent', 2, false);
+        }
+        if (ex.includes('armor')) {
+          box(tx - 2, ty - 1, 4, 3, 'accent', 3, false);
+          box(tx + tw - 2, ty - 1, 4, 3, 'accent', 3, false);
+          box(tx + 1, ty + 2, tw - 2, 1, 'accent', 2, false);
+        }
+        if (ex.includes('gem') && !up) {
+          box(cx - 1 + lean, ty + 2, 3, 2, 'gem', 3, false);
+        }
+        // arms
+        const armW = 3,
+          armH = 7,
+          ay = ty + 1;
+        const arm = (ax, dy, z) => {
+          box(ax, ay + dy, armW, armH, 'top', z);
+          box(ax, ay + dy + armH - 2, armW, 2, 'skin', z, false);
+          if (spec.accent)
+            box(ax, ay + dy + armH - 3, armW, 1, 'accent', z, false);
+        };
+        if (!side) {
+          const lx = tx - armW - 1,
+            rx = tx + tw + 1;
+          if (punch) {
+            arm(lx, armL, 3);
+            box(rx - 1, ay, armW, 5, 'top', 3);
+            box(rx - 2, ay + 5, 4, 4, 'skin', 3, false);
+            if (spec.accent) box(rx - 2, ay + 4, 4, 1, 'accent', 3, false);
+          } else if (windup) {
+            arm(lx, armL, 3);
+            box(rx - 1, ay - 2, armW, 4, 'top', 3);
+            box(rx - 2, ay + 1, 4, 3, 'skin', 3, false);
+          } else {
+            arm(lx, armL, 3);
+            arm(rx, armR, 3);
+          }
+        } else {
+          const nx = cx - 1 + lean;
+          if (punch) {
+            const fy = ay + 1;
+            box(nx, fy, 8, 3, 'top', 3);
+            box(nx + 7, fy - 1, 3, 4, 'skin', 3, false);
+            if (spec.accent) box(nx + 5, fy, 1, 3, 'accent', 3, false);
+          } else if (windup) {
+            box(nx - 3, ay + 1, 4, 3, 'top', 3);
+            box(nx - 5, ay, 3, 4, 'skin', 3, false);
+          } else {
+            box(nx + armL, ay, armW, armH, 'top', 3);
+            box(nx + armL, ay + armH - 2, armW, 2, 'skin', 3, false);
+            if (spec.accent)
+              box(nx + armL, ay + armH - 3, armW, 1, 'accent', 3, false);
+          }
+        }
+        // head: oval
+        const hx = cx - Math.floor(hw / 2) + lean,
+          hy = 12 + bob,
+          hh = 10;
+        box(cx - 2 + lean, hy + hh, 5, 1, 'skin', 4, false);
+        box(hx, hy, hw, hh, 'skin', 4);
+        for (const [dx, dy] of [
+          [0, 0],
+          [1, 0],
+          [hw - 2, 0],
+          [hw - 1, 0],
+          [0, 1],
+          [hw - 1, 1],
+          [0, hh - 1],
+          [1, hh - 1],
+          [hw - 2, hh - 1],
+          [hw - 1, hh - 1],
+          [0, hh - 2],
+          [hw - 1, hh - 2],
+        ])
+          clear(hx + dx, hy + dy);
+        if (!up) {
+          if (side) {
+            const eX = cx + 1 + lean,
+              eY = hy + 4;
+            if (eyesClosed) box(eX, eY + 1, 2, 1, 'dark', 4, false);
+            else {
+              set(eX, eY, 'white', 4, 'base', 1);
+              set(eX + 1, eY, 'white', 4, 'base', 1);
+              set(eX, eY + 1, 'dark', 4, 'base', 1);
+              set(eX + 1, eY + 1, 'dark', 4, 'base', 1);
+            }
+            set(hx + hw, hy + 5, 'skin', 4, 'base');
+            set(hx + hw - 1, hy + 1, 'skin', 4, 'base');
+            set(hx + 1, hy + 4, 'skin', 4, 'shade', 1);
+            set(hx + 1, hy + 5, 'skin', 4, 'shade', 1);
+            set(cx + 2 + lean, hy + 7, 'dark', 4, 'base', 1);
+          } else {
+            const eY = hy + 4;
+            for (const eX of [cx - 3 + lean, cx + 1 + lean]) {
+              if (eyesClosed) {
+                set(eX, eY + 1, 'dark', 4, 'base', 1);
+                set(eX + 1, eY + 1, 'dark', 4, 'base', 1);
+              } else {
+                set(eX, eY, 'white', 4, 'base', 1);
+                set(eX + 1, eY, 'white', 4, 'base', 1);
+                set(eX, eY + 1, 'dark', 4, 'base', 1);
+                set(eX + 1, eY + 1, 'dark', 4, 'base', 1);
+              }
+            }
+            set(cx + lean, hy + 7, 'dark', 4, 'base', 1);
+            if (ex.includes('mustache')) {
+              box(cx - 2 + lean, hy + 6, 5, 1, 'white', 6, false);
+            }
+          }
+          if (ex.includes('gem')) {
+            box(cx - 1 + lean, hy + 1, 2, 1, 'gem', 6, false);
+          }
+          if (ex.includes('visor')) {
+            box(hx + 1, hy + 3, hw - 2, 2, 'accent', 6, false);
+          }
+        }
+        // hair / head gear
+        const r = (x, y, w, h) => box(x, y, w, h, 'hair', 5, false);
+        const style = spec.hair || 'bald',
+          top = hy;
+        if (style === 'spiky') {
+          if (up) {
+            r(hx - 1, top - 3, hw + 2, 11);
+            r(hx - 3, top, 2, 6);
+            r(hx + hw + 1, top, 2, 6);
+            r(hx + 1, top - 6, 2, 4);
+            r(hx + 4, top - 7, 3, 5);
+            r(hx + hw - 3, top - 6, 2, 4);
+          } else if (side) {
+            r(hx - 2, top - 3, hw + 1, 5);
+            r(hx - 4, top - 1, 3, 8);
+            r(hx - 6, top + 2, 2, 5);
+            r(hx - 1, top - 7, 2, 5);
+            r(hx + 2, top - 8, 3, 6);
+            r(hx + 5, top - 6, 2, 4);
+            r(hx + hw - 2, top - 4, 2, 3);
+            r(hx - 1, top + 2, 3, 2);
+            r(hx + hw - 3, top + 2, 2, 1);
+          } else {
+            r(hx - 1, top - 3, hw + 2, 5);
+            r(hx - 3, top - 1, 2, 6);
+            r(hx + hw + 1, top - 1, 2, 6);
+            r(hx - 1, top - 7, 2, 5);
+            r(hx + 2, top - 9, 2, 7);
+            r(hx + Math.floor(hw / 2), top - 10, 2, 8);
+            r(hx + hw - 4, top - 9, 2, 7);
+            r(hx + hw - 1, top - 7, 2, 5);
+            r(hx - 1, top + 2, 2, 2);
+            r(hx + hw - 1, top + 2, 2, 2);
+            r(hx + 2, top + 2, 2, 1);
+            r(hx + hw - 4, top + 2, 2, 1);
+          }
+        } else if (style === 'cap') {
+          r(hx - 1, top - 2, hw + 2, 5);
+          if (!up) box(hx, top + 2, hw, 1, 'accent', 6, false);
+        } else if (style === 'long') {
+          r(hx - 1, top - 2, hw + 2, 5);
+          if (up) {
+            r(hx - 1, top + 3, hw + 2, 10);
+          } else if (side) {
+            r(hx - 3, top - 1, 4, 13);
+            r(hx + hw - 3, top + 2, 3, 1);
+          } else {
+            r(hx - 2, top + 2, 2, 10);
+            r(hx + hw, top + 2, 2, 10);
+            r(hx - 1, top + 2, 2, 2);
+            r(hx + hw - 1, top + 2, 2, 2);
+          }
+        } else if (style === 'bob') {
+          r(hx - 1, top - 2, hw + 2, 5);
+          r(hx - 2, top + 2, 2, 6);
+          r(hx + hw, top + 2, 2, 6);
+          if (up) r(hx - 1, top + 3, hw + 2, 5);
+          else if (!side) {
+            r(hx - 1, top + 3, 3, 1);
+            r(hx + hw - 2, top + 3, 3, 1);
+          }
+          if (side) {
+            r(hx - 3, top, 3, 8);
+          }
+        } else if (style === 'catears' || style === 'longears') {
+          const eh = style === 'catears' ? 8 : 12,
+            ey0 = top - eh + 2;
+          for (const bx of side ? [hx - 2, hx + 3] : [hx - 2, hx + hw - 3]) {
+            for (let k = 0; k < eh; k++) {
+              const w = k < 2 ? 1 : k < 5 ? 2 : 3;
+              r(bx + (3 - w), ey0 + k, w, 1);
+            }
+            if (eh > 8)
+              for (let k = 3; k < eh - 2; k++)
+                set(bx + 2, ey0 + k, 'hair', 5, 'light');
+          }
+          if (up) r(hx - 1, top - 1, hw + 2, 4);
+        } else if (style === 'bearears') {
+          r(hx - 3, top - 1, 4, 4);
+          r(hx + hw - 1, top - 1, 4, 4);
+          if (up) r(hx - 1, top - 1, hw + 2, 5);
+        } else if (style === 'horns') {
+          for (const sgn of [-1, 1]) {
+            const bx = sgn < 0 ? hx - 2 : hx + hw;
+            r(bx, top - 1, 2, 2);
+            r(bx + sgn, top - 3, 2, 2);
+            r(bx + sgn * 2, top - 5, 2, 3);
+          }
+          if (up) r(hx - 1, top - 1, hw + 2, 5);
+        } else if (style === 'mohawk') {
+          if (side) {
+            r(hx + 1, top - 7, 4, 9);
+            r(hx - 1, top - 2, 3, 5);
+          } else {
+            r(cx - 1 + lean, top - 8, 3, 10);
+            r(cx - 2 + lean, top - 3, 5, 5);
+          }
+          if (up) r(hx - 1, top - 1, hw + 2, 6);
+        } else if (style === 'robot') {
+          r(hx - 1, top - 3, hw + 2, 6);
+          box(hx - 1, top + 3, hw + 2, 1, 'accent', 6, false);
+          set(cx + lean, top - 5, 'accent', 6, 'base');
+          set(cx + lean, top - 4, 'hair', 6, 'base');
+        }
+        // outline pass: silhouette edges and edges against a part further back
+        const out = new Array(W * H).fill(null);
+        for (let y = 0; y < H; y++)
+          for (let x = 0; x < W; x++) {
+            const i = y * W + x;
+            if (!col[i]) continue;
+            if (noOut[i]) {
+              out[i] = col[i];
+              continue;
+            }
+            let edge = false;
+            for (const [dx, dy] of [
+              [1, 0],
+              [-1, 0],
+              [0, 1],
+              [0, -1],
+            ]) {
+              const nx = x + dx,
+                ny = y + dy;
+              if (nx < 0 || ny < 0 || nx >= W || ny >= H) {
+                edge = true;
+                break;
+              }
+              const j = ny * W + nx;
+              if (!col[j] || zb[j] < zb[i]) {
+                edge = true;
+                break;
+              }
+            }
+            out[i] = edge ? pal[mat[i]].out : col[i];
+          }
+        const c = document.createElement('canvas');
+        c.width = W;
+        c.height = H;
+        const g = c.getContext('2d');
+        const im = g.createImageData(W, H);
+        for (let i = 0; i < W * H; i++) {
+          const p = out[i];
+          if (!p) continue;
+          im.data[i * 4] = p[0];
+          im.data[i * 4 + 1] = p[1];
+          im.data[i * 4 + 2] = p[2];
+          im.data[i * 4 + 3] = 255;
+        }
+        g.putImageData(im, 0, 0);
+        return c;
+      }
+
+      const S2SCALE = 2;
+      function makeSpec(o) {
+        const big = (o.wide || 1) > 1;
         return {
-          pal,
+          o: {
+            ...o,
+            wide: big,
+            hair: o.hair || 'bald',
+            extras: o.extras || [],
+          },
           hair: o.hair || 'bald',
           extras: o.extras || [],
           scale: o.scale || 1,
-          wide: o.wide || 1,
-          key: JSON.stringify([pal, o.hair, o.extras]),
+          wide: 1,
+          key: JSON.stringify([
+            o.skin,
+            o.top,
+            o.pants,
+            o.belt,
+            o.boots,
+            o.accent,
+            o.hair,
+            o.hairColor,
+            o.gem,
+            o.extras,
+            big,
+            o.coat,
+          ]),
         };
       }
       const spriteCache = new Map();
@@ -613,54 +1039,16 @@
         const key = spec.key + '|' + dir + '|' + frame + '|' + (flash ? 1 : 0);
         let c = spriteCache.get(key);
         if (c) return c;
-        const base = BODY[dir][frame === 'attack' ? 'attack' : 'idle'];
-        const g = Array.from({ length: SH }, () => new Array(16).fill('.'));
-        for (let r = 0; r < 24; r++)
-          for (let x = 0; x < 16; x++) g[r + PAD][x] = base[r][x];
-        if (frame === 'walkA' || frame === 'walkB') {
-          const cols =
-            dir === 'side'
-              ? frame === 'walkA'
-                ? [4, 7]
-                : [8, 11]
-              : frame === 'walkA'
-                ? [3, 7]
-                : [8, 12];
-          for (let r = PAD + 16; r < SH - 1; r++)
-            for (let x = cols[0]; x <= cols[1]; x++) g[r][x] = g[r + 1][x];
-          for (let x = cols[0]; x <= cols[1]; x++) g[SH - 1][x] = '.';
+        c = renderSprite2(spec.o, dir, frame);
+        if (flash) {
+          const g = c.getContext('2d');
+          g.globalCompositeOperation = 'source-in';
+          g.fillStyle = '#fff';
+          g.fillRect(0, 0, c.width, c.height);
         }
-        const ovs = [];
-        const h = HAIR[spec.hair] || {};
-        if (h[dir] || h.all) ovs.push(h[dir] || h.all);
-        for (const ex of spec.extras) {
-          const o = EXTRA[ex];
-          if (o && (o[dir] || o.all)) ovs.push(o[dir] || o.all);
-        }
-        for (const o of ovs) {
-          const y0 = o.y0 || 0;
-          o.rows.forEach((row, i) => {
-            const r = PAD + y0 + i;
-            if (r < 0 || r >= SH) return;
-            for (let x = 0; x < 16; x++)
-              if (row[x] && row[x] !== '.') g[r][x] = row[x];
-          });
-        }
-        c = document.createElement('canvas');
-        c.width = 16;
-        c.height = SH;
-        const cx = c.getContext('2d');
-        for (let r = 0; r < SH; r++)
-          for (let x = 0; x < 16; x++) {
-            const ch = g[r][x];
-            if (ch === '.') continue;
-            cx.fillStyle = flash ? '#fff' : spec.pal[ch] || '#f0f';
-            cx.fillRect(x, r, 1, 1);
-          }
         spriteCache.set(key, c);
         return c;
       }
-
       // ---------- data ----------
       const FORM = [
         {
@@ -772,7 +1160,7 @@
           top: '#f0f0f0',
           pants: '#c03060',
           belt: '#c03060',
-          hair: 'long',
+          hair: 'bob',
           hairColor: '#40c0e0',
         },
         whis: {
@@ -819,7 +1207,7 @@
           top: '#2040a0',
           pants: '#404050',
           belt: '#404050',
-          hair: 'cap',
+          hair: 'bob',
           hairColor: '#b0a0e0',
         },
         priest: {
@@ -828,7 +1216,7 @@
           top: '#302040',
           pants: '#302040',
           belt: '#d0b040',
-          hair: 'cap',
+          hair: 'bob',
           hairColor: '#f0f0f8',
         },
         pilaf: {
@@ -915,6 +1303,7 @@
           belt: '#d0b040',
           hair: 'cap',
           hairColor: '#404040',
+          extras: ['armor'],
         },
         tagoma: {
           name: 'Tagoma',
@@ -944,6 +1333,7 @@
           belt: '#d0b040',
           hair: 'horns',
           hairColor: '#c04040',
+          extras: ['armor'],
           wide: 1.35,
           scale: 1.1,
         },
@@ -1023,8 +1413,9 @@
           pants: '#5a5a6a',
           belt: '#ff8020',
           accent: '#ff8020',
-          hair: 'cap',
+          hair: 'robot',
           hairColor: '#8a8a9a',
+          extras: ['visor'],
           wide: 1.6,
           scale: 1.3,
         },
@@ -1045,6 +1436,8 @@
           belt: '#2a1a4a',
           boots: '#2a1a4a',
           hair: 'bald',
+          extras: ['coat'],
+          coat: '#4a2a8a',
           scale: 1.15,
         },
         blackclone: {
@@ -1986,6 +2379,7 @@
         if (P.stun > 0) return A.dizzy[d];
         if (P.hurtT > 0) return A.hurt[d];
         if (P.flying || P.dashT > 0) return cycle(A.fly[d], G.t, 8);
+        if (P.guarding) return A.kiCharge[d];
         if (P.attackT > 0) {
           if (P.attackKind === 'kame') return A.kameFire[d];
           if (P.attackKind === 'ki') return A.kiFire[d];
@@ -2416,6 +2810,9 @@
         dialog: null,
         unlockMsg: '',
         unlockT: 0,
+        hitStop: 0,
+        paused: false,
+        touchUsed: false,
       };
       let P = newPlayer();
       window.__G = G;
@@ -2465,6 +2862,7 @@
           groundY: 0,
           transformT: 0,
           attackKind: 'melee',
+          guarding: false,
         };
       }
       function setFacing(e, fx, fy) {
@@ -2529,6 +2927,7 @@
         G.state = 'play';
         showDialog(S.intro, null);
         showMsg(`${S.name} — ${S.place}`, 3);
+        saveGame();
       }
       function makeEnemy(type, x, y) {
         const d = CAST[type],
@@ -2580,7 +2979,7 @@
         G.enemies.push(b);
         G.bossReady = false;
         showMsg(`${b.def.name} appears!`, 3);
-        beep(90, 0.6, 'sawtooth', 0.08);
+        sfx('boss');
         G.shake = 8;
         puff(b.x, b.y - 30, b.def.skin);
         if (b.def.unlock && P.maxForm < b.def.unlock) {
@@ -2655,7 +3054,7 @@
             `LEVEL UP! Level ${P.lvl} — press TAB to spend stat points`,
             3,
           );
-          beep(660, 0.3, 'triangle', 0.06);
+          sfx('levelup');
           puff(P.x, P.y - 30, '#ffe050');
         }
       }
@@ -2676,6 +3075,25 @@
           1,
           Math.round((raw * 1.2 - P.end * 0.6) * FORM[P.form].def),
         );
+        if (P.guarding) {
+          const g = Math.max(1, Math.round(dmg * 0.25));
+          P.hp -= g;
+          P.ki = Math.max(0, P.ki - 6);
+          P.inv = 0.2;
+          P.vx = dx * 2;
+          P.vy = dy * 2;
+          addText(P.x, P.y - 76, `GUARD -${g}`, '#80c0ff');
+          spark(P.x + dx * 14, P.y - 30, '#80d0ff', 6);
+          sfx('guard');
+          G.hitStop = Math.max(G.hitStop, 0.03);
+          if (P.hp <= 0) {
+            P.hp = 0;
+            G.state = 'gameover';
+            G.dialog = null;
+          }
+          return;
+        }
+        G.hitStop = Math.max(G.hitStop, 0.05);
         P.hp -= dmg;
         P.inv = 0.6;
         P.hurtT = 0.3;
@@ -2690,7 +3108,7 @@
         }
         addText(P.x, P.y - 76, `-${dmg}`, '#ff6060');
         spark(P.x, P.y - 30, '#ff6060', 6);
-        beep(120, 0.15, 'sawtooth');
+        sfx('hurt');
         G.shake = Math.max(G.shake, 4);
         if (P.hp <= 0) {
           P.hp = 0;
@@ -2714,6 +3132,10 @@
         dmg = Math.max(1, Math.round(dmg));
         e.hp -= dmg;
         e.hurtT = 0.2;
+        G.hitStop = Math.max(
+          G.hitStop,
+          kind === 'melee' ? (P.combo === 2 ? 0.07 : 0.035) : 0.03,
+        );
         const dx = e.x - P.x,
           dy = e.y - P.y,
           l = Math.hypot(dx, dy) || 1;
@@ -2725,7 +3147,7 @@
           e.state = 'approach';
         addText(e.x, e.y - 76, `${dmg}`, kind === 'ki' ? '#80d0ff' : '#fff');
         spark(e.x, e.y - 34, kind === 'ki' ? '#80d0ff' : '#ffe0a0', 5);
-        beep(kind === 'ki' ? 500 : 220, 0.08, 'square', 0.03);
+        sfx(kind === 'ki' ? 'kihit' : 'punch');
         if (e.hp <= 0) killEnemy(e);
       }
       function killEnemy(e) {
@@ -2839,7 +3261,7 @@
             P.form = next;
             P.transformT = 0.9;
             showMsg(FORM[next].name + '!', 1.5);
-            beep(880, 0.4, 'sawtooth', 0.07);
+            sfx('transform');
             G.shake = 6;
             puff(P.x, P.y - 30, FORM[next].hair);
           } else showMsg('Not enough ki to transform (need 20)');
@@ -2851,6 +3273,19 @@
             showMsg('Flying — crosses water, drains ki', 1.5);
             beep(500, 0.15, 'triangle', 0.03);
           } else showMsg('Not enough ki to fly');
+        }
+        P.guarding =
+          !!keys.ShiftLeft &&
+          !P.flying &&
+          P.ki > 0 &&
+          P.attackT <= 0 &&
+          P.dashT <= 0;
+        if (P.guarding) {
+          P.ki = Math.max(0, P.ki - 4 * dt);
+          P.kHold = 0;
+          P.kDown = false;
+          P.charging = false;
+          return;
         }
         if (P.dashT > 0) {
           P.dashT -= dt;
@@ -2912,7 +3347,7 @@
             if (pressed.KeyL && P.dashCd <= 0) {
               P.dashT = 0.18;
               P.dashCd = 0.6;
-              beep(700, 0.1, 'triangle', 0.03);
+              sfx('dash');
             }
             if (pressed.KeyJ) {
               if (P.flying) showMsg('Land first to use melee (F)', 1.2);
@@ -2965,7 +3400,7 @@
                 life: 3,
               });
               showMsg('KA-ME-HA-ME-HAAA!', 1.2);
-              beep(200, 0.6, 'sawtooth', 0.08);
+              sfx('kame');
               G.shake = 8;
               P.attackT = 0.35;
               P.attackDur = 0.35;
@@ -2984,7 +3419,7 @@
                 owner: 'p',
                 life: 2,
               });
-              beep(900, 0.08, 'square', 0.03);
+              sfx('ki');
               P.attackT = 0.16;
               P.attackDur = 0.16;
               P.attackKind = 'ki';
@@ -3350,7 +3785,7 @@
             P.hp = Math.min(P.maxHp, P.hp + Math.round(P.maxHp * 0.5));
             P.ki = Math.min(P.maxKi, P.ki + Math.round(P.maxKi * 0.5));
             addText(P.x, P.y - 80, 'SENZU BEAN!', '#80ff80');
-            beep(1000, 0.2, 'triangle', 0.04);
+            sfx('senzu');
           }
         }
         G.drops = G.drops.filter((d) => d.t > 0);
@@ -3384,6 +3819,8 @@
         switch (G.state) {
           case 'title':
             if (pressed.Enter) startGame();
+            else if (pressed.KeyC && SAVE.data) continueGame();
+            else if (pressed.KeyM) toggleMusic();
             break;
           case 'play':
             if (G.dialog) {
@@ -3404,7 +3841,22 @@
               }
               break;
             }
-            if (pressed.Tab || pressed.Escape) G.menu = !G.menu;
+            if (pressed.Escape) {
+              G.paused = !G.paused;
+              G.menu = false;
+            }
+            if (G.paused) {
+              if (pressed.Enter) G.paused = false;
+              if (pressed.KeyM) toggleMusic();
+              if (pressed.KeyN) toggleSfx();
+              if (pressed.KeyQ) {
+                saveGame();
+                G.paused = false;
+                G.state = 'title';
+              }
+              break;
+            }
+            if (pressed.Tab) G.menu = !G.menu;
             if (G.menu) {
               handleMenu();
               break;
@@ -3555,14 +4007,14 @@
       function drawEntity(e, isPlayer) {
         if (e.hidden) return;
         const spec = isPlayer ? gokuSpecs[P.form] : e.spec,
-          sx = SC * spec.scale * spec.wide,
-          sy = SC * spec.scale;
+          sx = S2SCALE * spec.scale,
+          sy = S2SCALE * spec.scale;
         const x = e.x - G.camX,
           y = e.y - G.camY,
           lift = isPlayer && P.flying ? 18 + Math.sin(G.t * 4) * 3 : 0;
         ctx.fillStyle = 'rgba(0,0,0,0.35)';
         ctx.beginPath();
-        ctx.ellipse(x, y - 2, (10 * sx) / SC, (4 * sy) / SC, 0, 0, Math.PI * 2);
+        ctx.ellipse(x, y - 2, 7 * sx, 2.5 * sy, 0, 0, Math.PI * 2);
         ctx.fill();
         if (isPlayer && P.form > 0 && P.transformT <= 0) {
           const A = FORM[P.form].aura;
@@ -3581,29 +4033,26 @@
           ctx.globalAlpha = 0.35 + 0.3 * Math.sin(G.t * 30);
           ctx.fillStyle = '#ff4040';
           ctx.beginPath();
-          ctx.ellipse(
-            x,
-            y - (36 * sy) / SC,
-            (24 * sx) / SC,
-            (40 * sy) / SC,
-            0,
-            0,
-            Math.PI * 2,
-          );
+          ctx.ellipse(x, y - 16 * sy, 11 * sx, 18 * sy, 0, 0, Math.PI * 2);
           ctx.fill();
           ctx.globalAlpha = 1;
         }
         const flash = e.hurtT > 0 && Math.floor(e.hurtT * 30) % 2 === 0;
-        const attacking = isPlayer
-          ? P.attackT > 0 && !P.flying
-          : e.state === 'strike' || e.stretch > 0 || e.state === 'windup';
-        const frame = attacking
-          ? 'attack'
-          : e.moving
-            ? Math.floor(e.walkT * 7) % 2
-              ? 'walkA'
-              : 'walkB'
-            : 'idle';
+        const frame = isPlayer
+          ? 'idle'
+          : e.hurtT > 0
+            ? 'hurt'
+            : e.state === 'windup' || (e.state === 'special' && e.telegraph)
+              ? 'windup'
+              : e.state === 'strike' || e.stretch > 0
+                ? 'attack'
+                : e.moving
+                  ? Math.floor(e.walkT * 7) % 2
+                    ? 'walkA'
+                    : 'walkB'
+                  : Math.floor(G.t * 1.5) % 2
+                    ? 'idle2'
+                    : 'idle';
         if (isPlayer && gokuReady) {
           if (P.charging && P.transformT <= 0) {
             const sid = cycle(GOKU_ANIM.sparks, G.t, 12);
@@ -3636,7 +4085,7 @@
           ctx.translate(Math.round(x), Math.round(y - lift));
           ctx.scale(e.flip ? -sx : sx, sy);
           if (isPlayer && P.stun > 0) ctx.filter = 'sepia(1) hue-rotate(60deg)';
-          ctx.drawImage(img, -8, -SH);
+          ctx.drawImage(img, -S2CX, -(S2G + 2));
           ctx.restore();
           ctx.filter = 'none';
         }
@@ -3661,7 +4110,7 @@
           const w = 34 * spec.scale,
             hy =
               y -
-              (e.def.sheetSkin && gokuReady ? 34 * GOKU_SCALE : SH * sy) -
+              (e.def.sheetSkin && gokuReady ? 34 * GOKU_SCALE : 34 * sy) -
               8;
           bar(
             x - w / 2,
@@ -3945,8 +4394,8 @@
             img = getSprite(spec, 'down', 'idle', false);
           ctx.save();
           ctx.translate(66, H - 24);
-          ctx.scale(3.4 * spec.wide, 3.4);
-          ctx.drawImage(img, -8, -SH);
+          ctx.scale(2.2, 2.2);
+          ctx.drawImage(img, -S2CX, -(S2G + 2));
           ctx.restore();
         }
         text(c.name, 124, H - 90, 15, '#ffe050');
@@ -3956,6 +4405,36 @@
         wrapText(line, 124, H - 66, W - 160, 20);
         if (Math.floor(G.t * 3) % 2 === 0)
           text('▼ ENTER', W - 26, H - 20, 11, '#aaa', 'right');
+      }
+      function drawPause() {
+        panel(190, 120, 340, 230);
+        text('PAUSED', W / 2, 160, 24, '#ffe050', 'center');
+        text('ESC / ENTER  resume', W / 2, 205, 14, '#fff', 'center');
+        text(
+          `M  music: ${AUDIO.music ? 'on' : 'off'}`,
+          W / 2,
+          235,
+          14,
+          '#fff',
+          'center',
+        );
+        text(
+          `N  sound effects: ${AUDIO.sfx ? 'on' : 'off'}`,
+          W / 2,
+          265,
+          14,
+          '#fff',
+          'center',
+        );
+        text('Q  save and quit to title', W / 2, 295, 14, '#fff', 'center');
+        text(
+          'Progress is saved at the start of every saga',
+          W / 2,
+          330,
+          11,
+          '#aaa',
+          'center',
+        );
       }
       function drawMenu() {
         panel(160, 90, 400, 300);
@@ -4004,15 +4483,32 @@
           const img = getSprite(spec, dir, 'idle', false);
           ctx.save();
           ctx.translate(x, y);
-          ctx.scale(flip ? -sc * spec.wide : sc * spec.wide, sc);
-          ctx.drawImage(img, -8, -SH);
+          ctx.scale(flip ? -sc : sc, sc);
+          ctx.drawImage(img, -S2CX, -(S2G + 2));
           ctx.restore();
         };
         if (gokuReady) drawGokuFrame(2, 250, 330, false, 3, 0, false);
         else show(gokuSpecs[0], 250, 330, 'side', false, 4);
-        show(CAST.beerus.spec, 470, 330, 'side', true, 4.2);
+        show(CAST.beerus.spec, 470, 330, 'side', true, 3.3);
         if (Math.floor(G.t * 2) % 2 === 0)
           text('PRESS ENTER', W / 2, 400, 20, '#fff', 'center');
+        if (SAVE.data)
+          text(
+            `C: CONTINUE  (Saga ${SAVE.data.saga + 1}, Lv ${SAVE.data.lvl})`,
+            W / 2,
+            426,
+            13,
+            '#ffe050',
+            'center',
+          );
+        text(
+          `M: music ${AUDIO.music ? 'on' : 'off'}`,
+          W - 14,
+          22,
+          11,
+          '#aaa',
+          'right',
+        );
         text(
           'Battle of Gods  ·  Resurrection F  ·  Universe 6  ·  Future Trunks  ·  Tournament of Power',
           W / 2,
@@ -4118,6 +4614,8 @@
           );
         if (G.dialog && G.state === 'play') drawDialog();
         if (G.menu && G.state === 'play') drawMenu();
+        if (G.paused && G.state === 'play') drawPause();
+        if (G.touchUsed) drawTouch();
       }
 
       let last = 0;
@@ -4125,7 +4623,12 @@
         const dt = Math.min(0.05, (ts - last) / 1000 || 0);
         last = ts;
         G.t += dt;
-        update(dt);
+        pollGamepad();
+        mergeKeys();
+        if (G.hitStop > 0) G.hitStop -= dt;
+        const want = G.state === 'title' ? 'title' : SAGAS[G.saga].theme;
+        if (want !== MUSIC.cur) playMusic(want);
+        update(G.hitStop > 0 ? 0 : dt);
         draw();
         for (const k in pressed) pressed[k] = false;
         requestAnimationFrame(loop);
