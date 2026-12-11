@@ -2426,7 +2426,8 @@
           theme: 'party',
           mw: 36,
           mh: 26,
-          roster: { pilaf: 2, shu: 3, mai: 3 },
+          roster: { pilaf: 3, shu: 5, mai: 4 },
+          reinforce: { shu: 3, mai: 2 },
           bosses: ['beerus'],
           intro: [
             [
@@ -2468,7 +2469,8 @@
           theme: 'ice',
           mw: 40,
           mh: 30,
-          roster: { soldier: 6, tagoma: 2, shisami: 1 },
+          roster: { soldier: 9, tagoma: 3, shisami: 2 },
+          reinforce: { soldier: 6, tagoma: 2 },
           bosses: ['frieza'],
           intro: [
             [
@@ -2529,7 +2531,8 @@
           theme: 'ruins',
           mw: 40,
           mh: 30,
-          roster: { blackclone: 7 },
+          roster: { blackclone: 11 },
+          reinforce: { blackclone: 6 },
           bosses: ['black', 'zamasu'],
           intro: [
             [
@@ -2561,7 +2564,8 @@
           theme: 'void',
           mw: 40,
           mh: 30,
-          roster: { trooper: 6, dyspo: 1 },
+          roster: { trooper: 9, dyspo: 2 },
+          reinforce: { trooper: 6, dyspo: 1 },
           bosses: ['toppo', 'jiren'],
           intro: [
             [
@@ -2880,7 +2884,7 @@
         G.kills = 0;
         startSaga(0);
       }
-      function startSaga(i) {
+      function startSaga(i, atBoss) {
         G.saga = i;
         const S = SAGAS[i],
           m = genMap(i);
@@ -2893,6 +2897,7 @@
         G.bossReady = false;
         G.boss = null;
         G.menu = false;
+        G.reinforced = false;
         G.spawn = { x: (m.spawn.x + 0.5) * TS, y: (m.spawn.y + 1) * TS };
         G.bossPt = { x: (m.bossPt.x + 0.5) * TS, y: (m.bossPt.y + 1) * TS };
         P.x = G.spawn.x;
@@ -2925,13 +2930,22 @@
         G.camY = 0;
         updateCam();
         G.state = 'play';
-        showDialog(S.intro, null);
+        if (atBoss) {
+          G.enemies = [];
+          G.reinforced = true;
+          G.bossIdx = atBoss.bossIdx;
+          G.bossReady = true;
+          P.x = clamp(G.bossPt.x - 200, TS * 2, (MW - 2) * TS);
+          P.y = G.bossPt.y;
+          updateCam();
+          showMsg('Back to the marker. The boss is waiting.', 3);
+        } else showDialog(S.intro, null);
         showMsg(`${S.name} — ${S.place}`, 3);
         saveGame();
       }
       function makeEnemy(type, x, y) {
         const d = CAST[type],
-          scale = d.boss ? 1 : 1 + G.saga * 0.3;
+          scale = d.boss ? 2 : 1 + G.saga * 0.25;
         return {
           def: d,
           spec: d.spec,
@@ -2941,7 +2955,7 @@
           hy: y,
           hp: Math.round(d.hp * scale),
           maxHp: Math.round(d.hp * scale),
-          atk: d.atk * (d.boss ? 1 : 1 + G.saga * 0.15),
+          atk: d.atk * (d.boss ? 1 : 1 + G.saga * 0.12),
           spd: d.spd,
           regen: d.regen || 0,
           fx: -1,
@@ -2978,6 +2992,11 @@
         G.boss = b;
         G.enemies.push(b);
         G.bossReady = false;
+        G.drops.push({
+          x: clamp(G.bossPt.x - 120, TS * 2, (MW - 2) * TS),
+          y: G.bossPt.y + 60,
+          t: 90,
+        });
         showMsg(`${b.def.name} appears!`, 3);
         sfx('boss');
         G.shake = 8;
@@ -3073,7 +3092,7 @@
         }
         const dmg = Math.max(
           1,
-          Math.round((raw * 1.2 - P.end * 0.6) * FORM[P.form].def),
+          Math.round((raw * 1.2 - P.end * 1.0) * FORM[P.form].def),
         );
         if (P.guarding) {
           const g = Math.max(1, Math.round(dmg * 0.25));
@@ -3156,11 +3175,37 @@
         G.kills++;
         puff(e.x, e.y - 30, e.def.skin);
         gainExp(e.def.exp);
-        if (!e.def.boss && Math.random() < 0.18)
+        if (!e.def.boss && Math.random() < 0.22)
           G.drops.push({ x: e.x, y: e.y, t: 14 });
         const S = SAGAS[G.saga];
         if (!e.def.boss) {
           const left = G.enemies.filter((o) => !o.def.boss).length;
+          if (left === 0 && S.reinforce && !G.reinforced) {
+            G.reinforced = true;
+            const ptx = Math.floor(P.x / TS),
+              pty = Math.floor(P.y / TS),
+              cells = [...reachable(ptx, pty)]
+                .map((k) => ({ x: k % MW, y: (k / MW) | 0 }))
+                .filter((c) => {
+                  const dd = Math.hypot(c.x - ptx, c.y - pty);
+                  return dd > 7 && dd < 13;
+                });
+            for (const type in S.reinforce)
+              for (let k = 0; k < S.reinforce[type]; k++) {
+                const c = cells.length
+                  ? cells[Math.floor(Math.random() * cells.length)]
+                  : null;
+                const x = c ? (c.x + 0.5) * TS : G.spawn.x,
+                  y = c ? (c.y + 1) * TS : G.spawn.y;
+                const en = makeEnemy(type, x, y);
+                en.aggro = true;
+                en.state = 'approach';
+                G.enemies.push(en);
+              }
+            showMsg('Reinforcements are closing in!', 3);
+            sfx('boss');
+            return;
+          }
           if (left === 0 && !G.boss && !G.bossReady && G.bossIdx === 0) {
             G.bossReady = true;
             showMsg('Area cleared! Head to the glowing marker.', 3.5);
@@ -3173,7 +3218,7 @@
         beep(160, 0.8, 'triangle', 0.08);
         if (G.bossIdx + 1 < S.bosses.length) {
           G.bossIdx++;
-          P.hp = Math.min(P.maxHp, P.hp + Math.round(P.maxHp * 0.4));
+          P.hp = Math.min(P.maxHp, P.hp + Math.round(P.maxHp * 0.75));
           showDialog(S.bossTalk[S.bosses[G.bossIdx]], () => spawnBoss());
         } else if (G.saga === SAGAS.length - 1) {
           G.state = 'finisher';
@@ -3213,6 +3258,7 @@
         const f = dt * 60;
         P.walkT += dt;
         P.moving = false;
+        P.guarding = false;
         if (P.inv > 0) P.inv -= dt;
         if (P.hurtT > 0) P.hurtT -= dt;
         if (P.dashCd > 0) P.dashCd -= dt;
@@ -3459,9 +3505,22 @@
             vy = ty - e.y,
             l = Math.hypot(vx, vy) || 1;
           e.moving = true;
-          if (!moveEnt(e, (vx / l) * sp * f, (vy / l) * sp * f, false)) {
-            moveEnt(e, (-vy / l) * sp * f, (vx / l) * sp * f, false);
+          if (moveEnt(e, (vx / l) * sp * f, (vy / l) * sp * f, false)) return;
+          // blocked: slide along the obstacle, keeping one side for a while before trying the other
+          e.slideT = (e.slideT || 0) - dt;
+          if (e.slideT <= 0) {
+            e.slide = e.slide === 1 ? -1 : 1;
+            e.slideT = 0.7;
           }
+          if (
+            !moveEnt(
+              e,
+              (-vy / l) * sp * f * e.slide,
+              (vx / l) * sp * f * e.slide,
+              false,
+            )
+          )
+            e.slideT = 0;
         };
         switch (e.state) {
           case 'idle': {
@@ -3894,11 +3953,21 @@
             if (G.timer > 4) G.state = 'win';
             break;
           case 'gameover':
-            if (pressed.Enter) {
+            if (pressed.KeyR) {
               P.hp = P.maxHp;
               P.ki = P.maxKi;
               P.form = 0;
               startSaga(G.saga);
+            } else if (pressed.Enter) {
+              P.hp = P.maxHp;
+              P.ki = P.maxKi;
+              P.form = 0;
+              startSaga(
+                G.saga,
+                G.boss || G.bossIdx > 0 || G.bossReady
+                  ? { bossIdx: G.bossIdx }
+                  : null,
+              );
             }
             break;
           case 'win':
@@ -4603,7 +4672,7 @@
         else if (G.state === 'gameover')
           drawBanner(
             'YOU HAVE FALLEN',
-            `${S.name}. Your level, stats and forms are kept. Press ENTER to try again.`,
+            `${S.name}. Your level, stats and forms are kept. ENTER: try again${G.boss || G.bossIdx > 0 || G.bossReady ? ' at the boss' : ''}. R: restart the saga from the beginning to gain more experience.`,
             '#ff6060',
           );
         else if (G.state === 'win')
