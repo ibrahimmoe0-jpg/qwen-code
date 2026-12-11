@@ -2139,6 +2139,7 @@
       };
       const gokuAtlas = [],
         skinAtlas = {},
+        sheetAtlas = {},
         sheetWhite = {},
         sheetImg = {},
         portraitAtlas = {};
@@ -2275,7 +2276,14 @@
         });
         for (const k in SKINS)
           skinAtlas[k] = buildAtlas(sheetImg.goku, GOKU_FRAMES, SKINS[k]);
-        for (const k in SHEETS) sheetWhite[k] = whiteOf(sheetImg[k]);
+        for (const k in SHEETS) {
+          sheetAtlas[k] = buildAtlas(sheetImg[k], SHEETS[k].frames, null);
+          try {
+            sheetWhite[k] = whiteOf(sheetImg[k]);
+          } catch (e) {
+            sheetWhite[k] = sheetAtlas[k];
+          }
+        }
         gokuReady = true;
       }
       let sheetsLoaded = 0;
@@ -2284,7 +2292,7 @@
         img.onload = () => {
           if (++sheetsLoaded === Object.keys(SHEETS).length) buildAllAtlases();
         };
-        img.src = SHEETS[k].png;
+        img.src = SHEETS[k].png || SHEETS[k].src;
         sheetImg[k] = img;
       }
       function hueShift(img, hue, desat) {
@@ -2428,9 +2436,8 @@
           return cycle(P.form > 0 ? A.run[d] : A.walk[d], P.walkT, 9);
         return cycle(A.idle[d], G.t, 2);
       }
-      function enemyFrameId(e) {
-        const A = GOKU_ANIM,
-          d = e.dir;
+      function enemyFrameId(e, A = GOKU_ANIM) {
+        const d = e.dir;
         if (e.hurtT > 0) return A.hurt[d];
         if (e.state === 'windup') return A.windup[d];
         if (e.state === 'strike') return A.hit[d][0];
@@ -4175,6 +4182,22 @@
             P.form,
             flash,
           );
+        } else if (
+          !isPlayer &&
+          e.def.sheet &&
+          gokuReady &&
+          sheetAtlas[e.def.sheet]
+        ) {
+          drawSheetFrame(
+            e.def.sheet,
+            sheetAtlas[e.def.sheet],
+            enemyFrameId(e, SHEETS[e.def.sheet].anim),
+            x,
+            y,
+            e.dir === 'side' && e.flip,
+            GOKU_SCALE * (e.def.sheetScale || 1),
+            flash,
+          );
         } else if (!isPlayer && e.def.sheetSkin && gokuReady) {
           drawSheetFrame(
             'goku',
@@ -4217,7 +4240,9 @@
           const w = 34 * spec.scale,
             hy =
               y -
-              (e.def.sheetSkin && gokuReady ? 34 * GOKU_SCALE : 34 * sy) -
+              ((e.def.sheetSkin || e.def.sheet) && gokuReady
+                ? 34 * GOKU_SCALE * (e.def.sheetScale || 1)
+                : 34 * sy) -
               8;
           bar(
             x - w / 2,

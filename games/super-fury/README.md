@@ -9,3 +9,15 @@ An unofficial, non-commercial fan game in the style of _Dragon Ball Z: Buu's Fur
 - **Progression**: EXP and levels with Strength / Power / Endurance / Speed points; Super Saiyan and Super Saiyan 3 from the start, God, Blue and Ultra Instinct unlocked as the story reaches them
 
 Goku's sprites and the dialog portraits are from the GBA game, via spritedatabase.net: base Goku ripped by Grim, Super Saiyan by ApplePie, Super Saiyan 3 by Dx-Yondy, portraits by Omega. God, Blue, Ultra Instinct and Goku Black are palette swaps of those sheets. All other pixel art is original. Dragon Ball is a trademark of its respective owners.
+
+## Adding your own sprite sheets
+
+Every sheet-driven character is plain data, so you can add one without touching the game logic.
+
+1. Slice the sheet: `python3 -I tools/slice-sheet.py sheet.png out/`. It makes the background transparent, strips baked-in drop shadows, and writes `atlas.png`, `frames.json` (tight `[x, y, w, h]` boxes keyed by frame id), `atlas.b64`, and `contact.png` with every frame numbered.
+2. Open `contact.png` and write an animation map using those ids. Side-view frames should face right; the game mirrors them for left. The keys the game reads are:
+   `idle`, `walk`, `run`, `fly` (arrays per direction `down`/`side`/`up`), `windup`, `hurt`, `dizzy`, `kiCharge`, `kiFire`, `kameCharge`, `kameFire`, `charge` (one id per direction), `hit` (three ids per direction, one per combo step), `transform` (array) and `lying` (one id).
+3. Register it in `index.html`: add an entry to `SHEETS`, for example `mychar: { src: 'mychar.png', frames: {...contents of frames.json...}, anim: {...} }`. `src` is a file next to `index.html`; use `png: 'data:image/png;base64,...'` with the contents of `atlas.b64` instead if you want a single self-contained file.
+4. Point a character at it: on a `CAST` entry set `sheet: 'mychar'` (and optionally `sheetScale`). Goku's forms use the same mechanism through `FORM[n].sheet`.
+
+Sheets loaded from files only work when the page is served over HTTP (for example `npx serve .` in this folder), because browsers refuse to read pixels from file:// images; embedded data URIs work everywhere.
