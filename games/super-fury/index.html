@@ -62,13 +62,13 @@
     <div id="wrap">
       <canvas id="c" width="720" height="480" tabindex="0"></canvas>
       <div id="help">
-        <b>Move</b> <kbd>WASD</kbd>/<kbd>Arrows</kbd> &nbsp; <b>Punch</b>
-        <kbd>J</kbd> &nbsp; <b>Ki Blast</b> <kbd>K</kbd> (hold for Kamehameha)
-        &nbsp; <b>Dash</b> <kbd>L</kbd> &nbsp; <b>Fly</b> <kbd>F</kbd> &nbsp;
-        <b>Charge Ki</b> hold <kbd>Space</kbd> &nbsp; <b>Transform</b>
-        <kbd>T</kbd> &nbsp; <b>Guard</b> hold <kbd>Shift</kbd> &nbsp;
-        <b>Stats</b> <kbd>Tab</kbd> &nbsp; <b>Pause</b> <kbd>Esc</kbd> &nbsp;
-        <b>Talk / Continue</b> <kbd>Enter</kbd><br />
+        <b>Move</b> <kbd>WASD</kbd>/<kbd>Arrows</kbd> (double-tap to run) &nbsp;
+        <b>Punch</b> <kbd>J</kbd> &nbsp; <b>Ki Blast</b> <kbd>K</kbd> (hold for
+        Kamehameha) &nbsp; <b>Dash</b> <kbd>L</kbd> &nbsp; <b>Fly</b>
+        <kbd>F</kbd> &nbsp; <b>Charge Ki</b> hold <kbd>Space</kbd> &nbsp;
+        <b>Transform</b> <kbd>T</kbd> &nbsp; <b>Guard</b> hold
+        <kbd>Shift</kbd> &nbsp; <b>Stats</b> <kbd>Tab</kbd> &nbsp; <b>Pause</b>
+        <kbd>Esc</kbd> &nbsp; <b>Talk / Continue</b> <kbd>Enter</kbd><br />
         Unofficial fan game in the style of Dragon Ball Z: Buu's Fury, following
         the Dragon Ball Super sagas. Goku's sprites and the dialog portraits are
         from the GBA game via spritedatabase.net (Goku ripped by Grim, Super
@@ -112,6 +112,17 @@
       addEventListener('blur', () => {
         for (const k in kb) kb[k] = false;
       });
+      const DIR_KEYS = [
+          'KeyW',
+          'KeyA',
+          'KeyS',
+          'KeyD',
+          'ArrowUp',
+          'ArrowLeft',
+          'ArrowDown',
+          'ArrowRight',
+        ],
+        dirTapAt = {};
       function mergeKeys() {
         for (const k of new Set([
           ...Object.keys(kb),
@@ -150,6 +161,7 @@
           Enter: b(9),
           Tab: b(8),
           Escape: b(16),
+          RunStick: Math.hypot(ax, ay) > 0.9,
         };
         for (const k in map) {
           if (map[k] && !pad[k]) pressed[k] = true;
@@ -181,6 +193,7 @@
         let dx = x - STICK.x,
           dy = y - STICK.y;
         const l = Math.hypot(dx, dy);
+        touch.RunStick = l >= STICK.r * 0.92;
         if (l > STICK.r) {
           dx = (dx / l) * STICK.r;
           dy = (dy / l) * STICK.r;
@@ -262,7 +275,12 @@
         if (ev.pointerId === STICK.id) {
           STICK.id = null;
           STICK.dx = STICK.dy = 0;
-          touch.KeyA = touch.KeyD = touch.KeyW = touch.KeyS = false;
+          touch.KeyA =
+            touch.KeyD =
+            touch.KeyW =
+            touch.KeyS =
+            touch.RunStick =
+              false;
         }
         const code = touchPointers.get(ev.pointerId);
         if (code) {
@@ -2433,7 +2451,11 @@
         if (P.charging) return A.charge[d];
         if (P.kDown) return A.kiCharge[d];
         if (P.moving)
-          return cycle(P.form > 0 ? A.run[d] : A.walk[d], P.walkT, 9);
+          return cycle(
+            P.running ? A.run[d] : A.walk[d],
+            P.walkT,
+            P.running ? 12 : 9,
+          );
         return cycle(A.idle[d], G.t, 2);
       }
       function enemyFrameId(e, A = GOKU_ANIM) {
@@ -2908,6 +2930,8 @@
           transformT: 0,
           attackKind: 'melee',
           guarding: false,
+          running: false,
+          runByStick: false,
         };
       }
       function setFacing(e, fx, fy) {
@@ -3425,11 +3449,34 @@
             const my =
               (keys.KeyS || keys.ArrowDown ? 1 : 0) -
               (keys.KeyW || keys.ArrowUp ? 1 : 0);
+            for (const c of DIR_KEYS)
+              if (pressed[c]) {
+                if (G.t - (dirTapAt[c] || -9) < 0.28) P.running = true;
+                dirTapAt[c] = G.t;
+              }
+            if (!mx && !my) P.running = false;
+            if (keys.RunStick) {
+              P.running = true;
+              P.runByStick = true;
+            } else if (P.runByStick) {
+              P.running = false;
+              P.runByStick = false;
+            }
             if (mx || my) {
               P.moving = true;
               setFacing(P, mx, my);
-              const sp = moveSpeed() * f;
+              const sp = moveSpeed() * (P.running ? 1.6 : 1) * f;
               moveEnt(P, P.fx * sp, P.fy * sp, P.flying);
+              if (P.running && !P.flying && Math.random() < 0.4)
+                G.parts.push({
+                  x: P.x - P.fx * 8 + rnd(-6, 6),
+                  y: P.y - rnd(0, 4),
+                  vx: -P.fx * 1.2,
+                  vy: -0.6,
+                  t: 0.35,
+                  color: '#d8c8a8',
+                  size: rnd(2, 4),
+                });
             }
             if (pressed.KeyL && P.dashCd <= 0) {
               P.dashT = 0.18;
