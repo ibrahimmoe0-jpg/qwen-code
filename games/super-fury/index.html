@@ -128,7 +128,10 @@
             gp = g;
             break;
           }
-        if (!gp) return;
+        if (!gp) {
+          for (const k in pad) pad[k] = false;
+          return;
+        }
         const ax = gp.axes[0] || 0,
           ay = gp.axes[1] || 0,
           b = (i) => !!(gp.buttons[i] && gp.buttons[i].pressed);
@@ -219,8 +222,39 @@
           setStick(x, y);
           return;
         }
-        pressed.Enter = true;
+        tapAt(x, y);
       });
+      function tapAt(x, y) {
+        if (G.state === 'play' && G.menu) {
+          const row = Math.round((y - 195) / 38);
+          if (row >= 0 && row < 4) pressed['Digit' + (row + 1)] = true;
+          else pressed.Tab = true;
+          return;
+        }
+        if (G.state === 'play' && G.paused) {
+          const rows = [
+            [205, 'Enter'],
+            [235, 'KeyM'],
+            [265, 'KeyN'],
+            [295, 'KeyQ'],
+          ];
+          let best = rows[0];
+          for (const r of rows)
+            if (Math.abs(y - r[0]) < Math.abs(y - best[0])) best = r;
+          pressed[Math.abs(y - best[0]) < 16 ? best[1] : 'Enter'] = true;
+          return;
+        }
+        if (G.state === 'title') {
+          pressed[SAVE.data && Math.abs(y - 422) < 14 ? 'KeyC' : 'Enter'] =
+            true;
+          return;
+        }
+        if (G.state === 'gameover') {
+          pressed[x > W / 2 ? 'KeyR' : 'Enter'] = true;
+          return;
+        }
+        pressed.Enter = true;
+      }
       cv.addEventListener('pointermove', (ev) => {
         if (ev.pointerId === STICK.id) setStick(...canvasPos(ev));
       });
@@ -1533,8 +1567,8 @@
         toppo: {
           name: 'Toppo',
           boss: true,
-          hp: 1300,
-          atk: 34,
+          hp: 1100,
+          atk: 30,
           spd: 1.4,
           exp: 900,
           ai: 'melee',
@@ -1554,8 +1588,8 @@
         jiren: {
           name: 'Jiren',
           boss: true,
-          hp: 1700,
-          atk: 38,
+          hp: 1400,
+          atk: 34,
           spd: 2.2,
           exp: 2000,
           ai: 'melee',
@@ -2939,8 +2973,7 @@
           P.y = G.bossPt.y;
           updateCam();
           showMsg('Back to the marker. The boss is waiting.', 3);
-        } else showDialog(S.intro, null);
-        showMsg(`${S.name} — ${S.place}`, 3);
+        } else showDialog(S.intro, () => showMsg(`${S.name} — ${S.place}`, 3));
         saveGame();
       }
       function makeEnemy(type, x, y) {
@@ -3182,13 +3215,13 @@
           const left = G.enemies.filter((o) => !o.def.boss).length;
           if (left === 0 && S.reinforce && !G.reinforced) {
             G.reinforced = true;
-            const ptx = Math.floor(P.x / TS),
-              pty = Math.floor(P.y / TS),
+            const ptx = Math.floor((P.flying ? P.groundX : P.x) / TS),
+              pty = Math.floor(((P.flying ? P.groundY : P.y) - 6) / TS),
               cells = [...reachable(ptx, pty)]
                 .map((k) => ({ x: k % MW, y: (k / MW) | 0 }))
                 .filter((c) => {
                   const dd = Math.hypot(c.x - ptx, c.y - pty);
-                  return dd > 7 && dd < 13;
+                  return dd > 7 && dd < 11;
                 });
             for (const type in S.reinforce)
               for (let k = 0; k < S.reinforce[type]; k++) {
@@ -3198,6 +3231,7 @@
                 const x = c ? (c.x + 0.5) * TS : G.spawn.x,
                   y = c ? (c.y + 1) * TS : G.spawn.y;
                 const en = makeEnemy(type, x, y);
+                en.aggroHold = 6;
                 en.aggro = true;
                 en.state = 'approach';
                 G.enemies.push(en);
@@ -3409,7 +3443,7 @@
               }
             }
           }
-          if (keys.KeyK) {
+          if (keys.KeyK && (P.kDown || pressed.KeyK)) {
             P.kDown = true;
             P.kHold += dt;
             if (kame && Math.random() < 0.7)
@@ -3427,6 +3461,8 @@
           } else if (P.kDown || pressed.KeyK) {
             P.kDown = false;
             const [ax, ay] = aimVec();
+            if (P.kHold >= 0.6 && P.ki < 40)
+              showMsg('Not enough ki for a Kamehameha (need 40)', 1.5);
             if (P.kHold >= 0.6 && P.ki >= 40) {
               P.ki -= 40;
               G.projs.push({
@@ -3493,6 +3529,7 @@
         if (e.regen) e.hp = Math.min(e.maxHp, e.hp + e.regen * dt);
         e.timer -= dt;
         e.cd -= dt;
+        if (e.aggroHold > 0) e.aggroHold -= dt;
         e.walkT += dt;
         e.moving = false;
         const dx = P.x - e.x,
@@ -3541,7 +3578,7 @@
             break;
           }
           case 'approach': {
-            if (d > 620 && !e.def.boss) {
+            if (d > 620 && !e.def.boss && !(e.aggroHold > 0)) {
               e.aggro = false;
               e.state = 'idle';
               break;
@@ -3631,7 +3668,7 @@
               moveEnt(e, e.fx * v * f, e.fy * v * f, false);
               if (!e.struck && d < 30) {
                 e.struck = true;
-                hitPlayer(e.atk * 1.4, dx, dy);
+                hitPlayer(e.atk * 1.25, dx, dy);
                 G.shake = 6;
               }
             } else done();
@@ -3745,7 +3782,7 @@
               e.telegraph = false;
               fireAt(e, P.x, P.y, {
                 spd: 3.5,
-                dmg: e.atk * 2,
+                dmg: e.atk * 1.6,
                 r: 22,
                 color: '#ff40ff',
               });
@@ -3901,8 +3938,8 @@
               break;
             }
             if (pressed.Escape) {
-              G.paused = !G.paused;
-              G.menu = false;
+              if (G.menu) G.menu = false;
+              else G.paused = !G.paused;
             }
             if (G.paused) {
               if (pressed.Enter) G.paused = false;
@@ -3931,7 +3968,7 @@
             ) {
               G.bossReady = false;
               const S = SAGAS[G.saga];
-              showDialog(S.bossTalk[S.bosses[0]], () => spawnBoss());
+              showDialog(S.bossTalk[S.bosses[G.bossIdx]], () => spawnBoss());
             }
             updateCam();
             break;
@@ -3953,6 +3990,7 @@
             if (G.timer > 4) G.state = 'win';
             break;
           case 'gameover':
+            updateMisc(dt);
             if (pressed.KeyR) {
               P.hp = P.maxHp;
               P.ki = P.maxKi;
@@ -4389,7 +4427,7 @@
             5,
             Math.min(P.kHold, 0.6),
             0.6,
-            P.kHold >= 0.6 ? '#fff' : '#60c0ff',
+            P.kHold >= 0.6 ? (P.ki >= 40 ? '#fff' : '#ff6060') : '#60c0ff',
           );
         const S = SAGAS[G.saga];
         if (G.boss) {
@@ -4672,7 +4710,7 @@
         else if (G.state === 'gameover')
           drawBanner(
             'YOU HAVE FALLEN',
-            `${S.name}. Your level, stats and forms are kept. ENTER: try again${G.boss || G.bossIdx > 0 || G.bossReady ? ' at the boss' : ''}. R: restart the saga from the beginning to gain more experience.`,
+            `${S.name}. Your level, stats and forms are kept. ENTER: try again${G.boss || G.bossIdx > 0 || G.bossReady ? ' at the boss' : ''}. R: restart the saga from the beginning to gain more experience.${G.touchUsed ? ' Tap the left half to retry, the right half to restart.' : ''}`,
             '#ff6060',
           );
         else if (G.state === 'win')
