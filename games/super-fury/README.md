@@ -8,7 +8,7 @@ An unofficial, non-commercial fan game in the style of _Dragon Ball Z: Buu's Fur
 - **Dying**: level, stats and forms are kept. Enter retries, at the boss if you fell to one; R restarts the saga from the beginning if you would rather gain more experience first. A Senzu bean appears at every boss fight.
 - **Progression**: EXP and levels with Strength / Power / Endurance / Speed points; Super Saiyan and Super Saiyan 3 from the start; God, Blue and Ultra Instinct unlock as the story reaches them, and Ultra Instinct is mastered against Jiren. Whis's training raises maximum ki.
 
-Goku's sprites and the dialog portraits are from the GBA game, via spritedatabase.net: base Goku ripped by Grim, Super Saiyan by ApplePie, Super Saiyan 3 by Dx-Yondy, portraits by Omega. God, Blue, Ultra Instinct and Goku Black are palette swaps of those sheets. All other pixel art is original. Dragon Ball is a trademark of its respective owners.
+Goku's sprites and the dialog portraits are from the GBA game, via spritedatabase.net: base Goku ripped by Grim, Super Saiyan by ApplePie, Super Saiyan 3 by Dx-Yondy, portraits by Omega. Vegeta's Super Saiyan sprites are from the same game, ripped by Dx-Yondy and supplied by the player; his base form in the party scene is a palette swap of that sheet. God, Blue, Ultra Instinct and Goku Black are palette swaps of those sheets. All other pixel art is original. Dragon Ball is a trademark of its respective owners.
 
 ## Adding your own sprite sheets
 
