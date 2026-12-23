@@ -6,7 +6,7 @@
     <title>Super Fury</title>
     <meta
       name="claude:search"
-      content="Super Fury is a browser action RPG in the style of a Game Boy Advance top-down brawler, following the Dragon Ball Super sagas across ten chapters. You walk, run, punch, fire ki blasts and Kamehamehas, guard, fly, transform through Super Saiyan forms, level up and spend stat points, and talk to characters between fights. Pixel art, chiptune music, keyboard, gamepad and touch controls, saves in the browser. Also known as a Buu's Fury style fan game."
+      content="Super Fury is a browser action RPG in the style of a Game Boy Advance top-down brawler, following the Dragon Ball Super sagas across eleven chapters, opening with a tutorial on King Kai's planet. You walk, run, punch, fire ki blasts and Kamehamehas, guard, fly, transform through Super Saiyan forms, level up and spend stat points, and talk to characters between fights. Pixel art, chiptune music, keyboard, gamepad and touch controls, saves in the browser. Also known as a Buu's Fury style fan game."
     />
     <meta name="claude:viewport-fit-sides" content="cover" />
     <style>
@@ -448,6 +448,15 @@
       }
       // ---------- music: short original chiptune loops, one per saga ----------
       const TUNES = {
+        kingkai: {
+          bpm: 112,
+          lead: 'E5 - G5 - A5 - - - G5 - E5 - D5 - - - C5 - D5 - E5 - - - G5 - E5 - D5 - - - -'.split(
+            ' ',
+          ),
+          bass: 'C2 - - - - - - - A1 - - - - - - - F1 - - - - - - - G1 - - - - - - -'.split(
+            ' ',
+          ),
+        },
         beerus: {
           bpm: 96,
           lead: 'C5 - - - E5 - G5 - A5 - - - G5 - - - F5 - - - A5 - C6 - B5 - - - G5 - - -'.split(
@@ -604,7 +613,7 @@
       } catch (e) {}
       function saveGame() {
         const d = {
-          v: 2,
+          v: 3,
           saga: G.saga,
           kills: G.kills,
           uiMastered: !!P.uiMastered,
@@ -639,7 +648,9 @@
         startSaga(Math.min(savedSaga(d), SAGAS.length - 1));
       }
       function savedSaga(d) {
-        return d.v === 2 ? d.saga || 0 : [0, 2, 3, 5, 8][d.saga || 0] || 0;
+        if (d.v === 3) return d.saga || 0;
+        if (d.v === 2) return (d.saga || 0) + 1;
+        return ([0, 2, 3, 5, 8][d.saga || 0] || 0) + 1;
       }
       // ---------- original pixel sprites for everyone but Goku (3/4 view, native 36x40, drawn at 2x) ----------
       function shade(hex, k) {
@@ -940,6 +951,13 @@
           if (ex.includes('gem')) {
             box(cx - 1 + lean, hy + 1, 2, 1, 'gem', 6, false);
           }
+          if (ex.includes('shades'))
+            box(hx + 1, hy + 4, hw - 2, 2, 'pants', 6, false);
+          if (ex.includes('antennae'))
+            for (const ax of [hx + 2, hx + hw - 3]) {
+              box(ax, hy - 5, 1, 5, 'skin', 6, false);
+              box(ax - 1, hy - 7, 3, 2, 'skin', 6, false);
+            }
           if (ex.includes('visor')) {
             box(hx + 1, hy + 3, hw - 2, 2, 'accent', 6, false);
           }
@@ -1985,6 +2003,89 @@
           scale: 1.4,
         },
       });
+      Object.assign(CAST, {
+        kingkai: {
+          name: 'King Kai',
+          skin: '#60a0e0',
+          top: '#202028',
+          pants: '#202028',
+          belt: '#c03030',
+          hair: 'bald',
+          hairColor: '#60a0e0',
+          extras: ['antennae', 'shades'],
+          scale: 0.9,
+        },
+        target: {
+          name: 'Training Target',
+          hp: 30,
+          atk: 0,
+          spd: 0,
+          exp: 8,
+          ai: 'melee',
+          reach: 30,
+          passive: true,
+          skin: '#c8a070',
+          top: '#a07040',
+          pants: '#805028',
+          belt: '#604020',
+          hair: 'bald',
+          scale: 0.9,
+        },
+        targetbig: {
+          name: 'Sturdy Target',
+          hp: 160,
+          atk: 0,
+          spd: 0,
+          exp: 20,
+          ai: 'melee',
+          reach: 30,
+          passive: true,
+          skin: '#c8a070',
+          top: '#a07040',
+          pants: '#805028',
+          belt: '#604020',
+          hair: 'bald',
+          wide: 1.4,
+          scale: 1.1,
+        },
+        sparring: {
+          name: 'Sparring Phantom',
+          hp: 80,
+          atk: 8,
+          spd: 1.5,
+          exp: 15,
+          ai: 'melee',
+          reach: 34,
+          sheetSkin: 'phantom',
+          alpha: 0.7,
+          skin: '#80a0ff',
+          top: '#405080',
+          pants: '#405080',
+          hair: 'spiky',
+          hairColor: '#80a0ff',
+        },
+        beerus1: {
+          name: 'Beerus',
+          boss: true,
+          hp: 5000,
+          atk: 14,
+          spd: 1.8,
+          exp: 0,
+          ai: 'melee',
+          reach: 38,
+          moves: ['teleportStrike', 'charge'],
+          cd: 2.6,
+          survive: 30,
+          skin: '#9060c0',
+          top: '#2030a0',
+          pants: '#2030a0',
+          belt: '#e8c040',
+          accent: '#e8c040',
+          hair: 'catears',
+          hairColor: '#9060c0',
+          scale: 1.1,
+        },
+      });
       for (const k in CAST) CAST[k].spec = makeSpec(CAST[k]);
       // ---------- Goku sprite sheets (DBZ: Buu's Fury, via spritedatabase.net) ----------
       // base Goku ripped by Grim, Super Saiyan by ApplePie, Super Saiyan 3 by Dx-Yondy, portraits by Omega
@@ -2848,6 +2949,86 @@
 
       const SAGAS = [
         {
+          name: 'Prologue',
+          place: "King Kai's Planet",
+          theme: 'kingkai',
+          tier: 0,
+          tutorial: true,
+          layout: [
+            '44444444444444444444',
+            '40000000000000000004',
+            '40000000000000000004',
+            '40000003333330000004',
+            '40000003300330000004',
+            '40000003300330000004',
+            '40000003333330000004',
+            '40000000000000000004',
+            '40020000000000000204',
+            '40000000000000000004',
+            '40000000000000000004',
+            '40000020000000200004',
+            '40000000000000000004',
+            '44444444444444444444',
+          ],
+          spawn: [3, 10],
+          bossPt: [16, 10],
+          roster: {},
+          bosses: ['beerus1'],
+          intro: [
+            [
+              'kingkai',
+              'Goku, you have trained on my planet since the fight with Majin Buu. Before anything else happens, let us run through the basics.',
+            ],
+            ['goku', 'Sure thing, King Kai. Where do we start?'],
+          ],
+          tutDone: [
+            [
+              'kingkai',
+              'That is everything I can teach you. The rest is... wait. Do you feel that? Something enormous is coming this way.',
+            ],
+            [
+              'goku',
+              'Yeah. And it is not angry. It is curious. Let us go say hello!',
+            ],
+          ],
+          bossTalk: {
+            beerus1: [
+              [
+                'beerus',
+                'So you are the Saiyan who beat the pink monster. I dreamed of a Super Saiyan God. Is that you?',
+              ],
+              [
+                'goku',
+                'Never heard of one. But if you want a fight, I am already warmed up!',
+              ],
+              [
+                'kingkai',
+                'Goku, NO! That is Lord Beerus, the God of Destruction! Just survive!',
+              ],
+            ],
+          },
+          surviveTalk: [
+            [
+              'beerus',
+              'Super Saiyan 3, and that is all you have? Disappointing. I will look for this god on Earth.',
+            ],
+            [
+              'kingkai',
+              'He flicked you across the planet with one finger... Goku, please stay here.',
+            ],
+          ],
+          outro: [
+            [
+              'goku',
+              "No way. Bulma's party is today, and he is headed straight for it.",
+            ],
+            [
+              'kingkai',
+              'Then at least go in with a plan! ...He is already gone.',
+            ],
+          ],
+        },
+        {
           name: 'Battle of Gods',
           place: 'Capsule Corp Cruise Ship',
           theme: 'party',
@@ -2858,17 +3039,14 @@
           reinforce: { shu: 3, mai: 2 },
           bosses: ['beerus'],
           intro: [
-            [
-              'beerus',
-              'So this is Earth. Where is the Super Saiyan God I dreamed about?',
-            ],
+            ['beerus', 'Earthlings. Which one of you is the Super Saiyan God?'],
             [
               'goku',
-              "No idea what that is, but if you want a fight, you've got one!",
+              "Hold on, Beerus! I followed you from King Kai's planet. Give me a minute to clear out these thieves.",
             ],
             [
               'bulma',
-              'Goku! The Pilaf Gang is raiding my party. Clear them out, then find Beerus by the glowing marker!',
+              "Goku, you're late! The Pilaf Gang is stealing the food while the God of Destruction judges my pudding.",
             ],
             [
               'vegeta',
@@ -3331,7 +3509,144 @@
             'Broly is sent home to Vampa, Frieza retreats, and Earth is safe again.',
         },
       ];
+      // ---------- prologue tutorial ----------
+      const TUT = [
+        {
+          text: 'Move with WASD or the arrow keys. Double-tap a direction to run.',
+          done: () => G.tut.moved > 220,
+        },
+        {
+          text: 'Punch with J. Break the three training targets.',
+          setup: () => {
+            tutSpawn('target', 6, 10);
+            tutSpawn('target', 7, 8);
+            tutSpawn('target', 5, 7);
+          },
+          done: () => !tutLeft(),
+        },
+        {
+          text: 'Fire ki blasts with K. Hold Space to recharge ki. The targets on the island are out of reach.',
+          setup: () => {
+            P.ki = P.maxKi;
+            tutSpawn('target', 9, 4);
+            tutSpawn('target', 10, 5);
+          },
+          done: () => !tutLeft(),
+        },
+        {
+          text: 'Hold K for a moment and release for a Kamehameha. It costs 40 ki, so charge up first. Break the sturdy target.',
+          setup: () => {
+            P.ki = P.maxKi;
+            tutSpawn('targetbig', 10, 4);
+          },
+          done: () => !tutLeft(),
+        },
+        {
+          text: "Hold Shift to guard. Block the sparring phantom's attack, then beat it.",
+          setup: () => {
+            P.ki = P.maxKi;
+            const e = tutSpawnNear('sparring');
+            e.aggro = true;
+            e.state = 'approach';
+          },
+          done: () => G.tut.guarded && !tutLeft(),
+          redo: () => !G.tut.guarded && !tutLeft(),
+        },
+        {
+          text: 'Press T to become a Super Saiyan. Forms drain ki; press T again to power down.',
+          setup: () => {
+            P.ki = P.maxKi;
+          },
+          done: () => P.form > 0,
+        },
+        {
+          text: 'Press F to fly. Flying crosses water but drains ki. Fly out over the pond.',
+          setup: () => {
+            P.ki = P.maxKi;
+          },
+          done: () => P.flying && tileAt(P.x, P.y) === T_WATER,
+        },
+        {
+          text: 'Press Tab to open your stats. Each level gives points for Strength, Power, Endurance and Speed.',
+          setup: () => {
+            P.pts = Math.max(P.pts, 2);
+          },
+          done: () => G.tut.menu,
+        },
+      ];
+      const tutLeft = () => G.enemies.filter((e) => !e.def.boss).length;
+      function tutSpawn(type, tx, ty) {
+        const e = makeEnemy(type, (tx + 0.5) * TS, (ty + 1) * TS);
+        G.enemies.push(e);
+        return e;
+      }
+      function tutSpawnNear(type) {
+        const ptx = Math.floor((P.flying ? P.groundX : P.x) / TS),
+          pty = Math.floor(((P.flying ? P.groundY : P.y) - 6) / TS),
+          cells = [...reachable(ptx, pty)]
+            .map((k) => ({ x: k % MW, y: (k / MW) | 0 }))
+            .filter((c) => {
+              const dd = Math.hypot(c.x - ptx, c.y - pty);
+              return dd >= 2 && dd <= 4;
+            }),
+          c = cells.length
+            ? cells[Math.floor(Math.random() * cells.length)]
+            : { x: 9, y: 11 };
+        return tutSpawn(type, c.x, c.y);
+      }
+      function tutNext() {
+        G.tut.step++;
+        const st = TUT[G.tut.step];
+        if (st) {
+          if (st.setup) st.setup();
+          sfx('senzu');
+        } else {
+          G.tut.step = TUT.length;
+          showDialog(SAGAS[G.saga].tutDone, () => {
+            G.bossReady = true;
+            showMsg('Go to the glowing marker.', 4);
+          });
+        }
+      }
+      function tutUpdate() {
+        const T = G.tut;
+        if (!T || T.step < 0 || T.step >= TUT.length) return;
+        T.moved += Math.hypot(P.x - T.lx, P.y - T.ly);
+        T.lx = P.x;
+        T.ly = P.y;
+        const L = TUT[T.step];
+        if (L.done()) {
+          showMsg('Nice!', 1);
+          tutNext();
+        } else if (L.redo && L.redo()) {
+          L.setup();
+          showMsg('Block one attack with Shift before you finish it.', 3);
+        }
+      }
+      // a scripted fight the player only has to survive
+      function finishSurvive() {
+        const S = SAGAS[G.saga];
+        G.enemies = [];
+        G.boss = null;
+        G.projs = [];
+        G.hitStop = 0;
+        P.inv = 3;
+        P.hp = Math.max(P.hp, Math.round(P.maxHp * 0.3));
+        showDialog(S.surviveTalk, () => {
+          G.state = 'clear';
+          G.timer = 2.5;
+        });
+      }
       const THEME = {
+        kingkai: {
+          ground: '#78c850',
+          alt: '#60b040',
+          solid: '#8a6a4a',
+          solidShade: '#5a4430',
+          water: '#4090e0',
+          wall: '#305830',
+          solidKind: 'rock',
+        },
         beerus: {
           ground: '#d8c0d0',
           alt: '#c4a8bc',
@@ -3442,6 +3757,16 @@
       function genMap(saga) {
         const S = SAGAS[saga],
           R = mulberry(saga * 7919 + 13);
+        if (S.layout) {
+          MH = S.layout.length;
+          MW = S.layout[0].length;
+          MAP = S.layout.map((row) => [...row].map((ch) => +ch));
+          return {
+            spawn: { x: S.spawn[0], y: S.spawn[1] },
+            bossPt: { x: S.bossPt[0], y: S.bossPt[1] },
+            R,
+          };
+        }
         MW = S.mw;
         MH = S.mh;
         MAP = Array.from({ length: MH }, (_, y) =>
@@ -3686,11 +4011,21 @@
               cells.splice((m.R() * cells.length) | 0, 1)[0] || m.bossPt;
             G.enemies.push(makeEnemy(type, (c.x + 0.5) * TS, (c.y + 1) * TS));
           }
+        G.tut = S.tutorial
+          ? {
+              step: -1,
+              moved: 0,
+              lx: P.x,
+              ly: P.y,
+              guarded: false,
+              menu: false,
+            }
+          : null;
         G.camX = 0;
         G.camY = 0;
         updateCam();
         G.state = 'play';
-        if (!G.enemies.length) {
+        if (!G.enemies.length && !S.tutorial) {
           G.bossReady = true;
           G.reinforced = true;
           G.midDone = true;
@@ -3704,7 +4039,11 @@
           P.y = G.bossPt.y;
           updateCam();
           showMsg('Back to the marker. The boss is waiting.', 3);
-        } else showDialog(S.intro, () => showMsg(`${S.name} — ${S.place}`, 3));
+        } else
+          showDialog(S.intro, () => {
+            showMsg(`${S.name} — ${S.place}`, 3);
+            if (S.tutorial) tutNext();
+          });
         saveGame();
       }
       function makeEnemy(type, x, y) {
@@ -3761,6 +4100,7 @@
         G.boss = b;
         G.enemies.push(b);
         G.bossReady = false;
+        if (b.def.survive) G.surviveT = b.def.survive;
         G.drops.push({
           x: clamp(G.bossPt.x - 120, TS * 2, (MW - 2) * TS),
           y: G.bossPt.y + 60,
@@ -3879,8 +4219,14 @@
           addText(P.x, P.y - 76, `GUARD -${g}`, '#80c0ff');
           spark(P.x + dx * 14, P.y - 30, '#80d0ff', 6);
           sfx('guard');
+          if (G.tut) G.tut.guarded = true;
           G.hitStop = Math.max(G.hitStop, 0.03);
           if (P.hp <= 0) {
+            if (G.boss && G.boss.def.survive) {
+              P.hp = 1;
+              finishSurvive();
+              return;
+            }
             P.hp = 0;
             G.state = 'gameover';
             G.dialog = null;
@@ -3905,6 +4251,11 @@
         sfx('hurt');
         G.shake = Math.max(G.shake, 4);
         if (P.hp <= 0) {
+          if (G.boss && G.boss.def.survive) {
+            P.hp = 1;
+            finishSurvive();
+            return;
+          }
           P.hp = 0;
           G.state = 'gameover';
           G.dialog = null;
@@ -3953,6 +4304,11 @@
         if (!e.def.boss && Math.random() < 0.22)
           G.drops.push({ x: e.x, y: e.y, t: 14 });
         const S = SAGAS[G.saga];
+        if (e.def.survive) {
+          finishSurvive();
+          return;
+        }
+        if (S.tutorial && !e.def.boss) return;
         if (!e.def.boss) {
           const left = G.enemies.filter((o) => !o.def.boss).length;
           if (left === 0) {
@@ -4336,6 +4692,11 @@
           )
             e.slideT = 0;
         };
+        if (e.def.passive) {
+          e.moving = false;
+          e.state = 'idle';
+          return;
+        }
         switch (e.state) {
           case 'idle': {
             if (d < 230 || e.aggro) {
@@ -4729,7 +5090,10 @@
               }
               break;
             }
-            if (pressed.Tab) G.menu = !G.menu;
+            if (pressed.Tab) {
+              G.menu = !G.menu;
+              if (G.menu && G.tut) G.tut.menu = true;
+            }
             if (G.menu) {
               handleMenu();
               break;
@@ -4738,6 +5102,11 @@
             for (const e of G.enemies) updateEnemy(e, dt);
             updateProjs(dt);
             updateMisc(dt);
+            tutUpdate();
+            if (G.boss && G.boss.def.survive) {
+              G.surviveT -= dt;
+              if (G.surviveT <= 0) finishSurvive();
+            }
             if (
               G.state === 'play' &&
               G.bossReady &&
@@ -5242,7 +5611,31 @@
             P.kHold >= 0.6 ? (P.ki >= 40 ? '#fff' : '#ff6060') : '#60c0ff',
           );
         const S = SAGAS[G.saga];
-        if (G.boss) {
+        if (G.tut && G.tut.step >= 0 && G.tut.step < TUT.length && !G.dialog) {
+          panel(130, 76, 500, 50);
+          text(
+            `Lesson ${G.tut.step + 1} of ${TUT.length}`,
+            142,
+            92,
+            11,
+            '#ffe050',
+          );
+          ctx.font = '12px "Courier New",monospace';
+          ctx.fillStyle = '#fff';
+          ctx.textAlign = 'left';
+          wrapText(TUT[G.tut.step].text, 142, 108, 478, 14);
+        }
+        if (G.boss && G.boss.def.survive) {
+          text(G.boss.def.name, W - 14, 22, 14, '#ff8080', 'right');
+          text(
+            `Survive: ${Math.ceil(Math.max(0, G.surviveT))}s`,
+            W - 14,
+            44,
+            16,
+            '#ffe050',
+            'right',
+          );
+        } else if (G.boss) {
           text(G.boss.def.name, W - 14, 22, 14, '#ff8080', 'right');
           bar(W - 254, 30, 240, 12, G.boss.hp, G.boss.maxHp, '#ff4060');
         } else {
@@ -5429,7 +5822,7 @@
           'right',
         );
         text(
-          'Ten chapters, from Battle of Gods to Broly',
+          "Eleven chapters, from King Kai's planet to Broly",
           W / 2,
           440,
           12,
@@ -5515,7 +5908,7 @@
         const S = SAGAS[G.saga];
         if (G.state === 'clear')
           drawBanner(
-            'SAGA COMPLETE!',
+            'CHAPTER COMPLETE!',
             `${S.name} is over. Full recovery granted.`,
             '#80ff80',
           );
