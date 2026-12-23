@@ -4,6 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Super Fury</title>
+    <meta
+      name="claude:search"
+      content="Super Fury is a browser action RPG in the style of a Game Boy Advance top-down brawler, following the Dragon Ball Super sagas across ten chapters. You walk, run, punch, fire ki blasts and Kamehamehas, guard, fly, transform through Super Saiyan forms, level up and spend stat points, and talk to characters between fights. Pixel art, chiptune music, keyboard, gamepad and touch controls, saves in the browser. Also known as a Buu's Fury style fan game."
+    />
     <meta name="claude:viewport-fit-sides" content="cover" />
     <style>
       :root {
@@ -5550,7 +5554,18 @@
       }
       ctx.imageSmoothingEnabled = false;
       cv.focus();
-      requestAnimationFrame(loop);
+      const hot = window.claude && window.claude.hot;
+      if (hot && hot.snapshot)
+        hot.snapshot(() => ({ save: G.state === 'title' ? null : SAVE.data }));
+      const boot = (data) => {
+        if (data && data.save) {
+          SAVE.data = data.save;
+          continueGame();
+        }
+        requestAnimationFrame(loop);
+      };
+      if (hot && hot.ready) hot.ready(boot);
+      else boot((hot && hot.data) || {});
     </script>
   </body>
 </html>
