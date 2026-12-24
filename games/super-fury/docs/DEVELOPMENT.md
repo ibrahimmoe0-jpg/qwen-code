@@ -6,29 +6,36 @@ This file is the handover document: how the game is built, what works today, wha
 
 - **Original content only.** Anything added from here on has its own name and its own art: items, enemies, scenery, quests, new fighters, new chapters, music. No ripped or extracted assets, and no sprites that depict characters from an existing show or game, whether ripped, fan-made or generated.
 - **Not planned as written in the brief:** more story arcs, cast and named gear taken from the show. Where the brief asks for those, the plan below builds the same _system_ (chapters, playable fighters, bosses with phases, gear, quests) and fills it with original content.
-- **Still in the file from before this rule:** the eleven story chapters and the embedded sprite sheets and portraits that were ripped from GBA games. Replacing those images is the first item in the order of work, because the brief itself rules ripped sprites out. [ASSETS.md](ASSETS.md) lists them.
+- **Still in the game from before this rule:** the eleven story chapters and their cast. They stay as they are; they are not extended.
+- **No ripped art.** The embedded sprite sheets and portraits that came from GBA games were removed. Fighters that used them are drawn as plain grey stand-in figures until the player supplies sheets. [ASSETS.md](ASSETS.md) lists the slots.
 - Keep what works. Do not rewrite a working system to add a feature next to it.
 - Nothing is called done until a test or a full playthrough has exercised it.
 
 ## How the game is put together
 
-One file, `index.html`, about 8,900 lines, no build step and no dependencies. Roughly a third of its bytes are embedded sprite data. The script runs top to bottom in this order (each part starts with a `// ---------- name ----------` comment):
+`index.html` holds the page and loads seventeen classic scripts from `js/` in order. They share one global scope, there are no modules, no dependencies and no build step. `node tools/build.cjs` bundles everything into `dist/super-fury.html` for a single-file copy.
 
-| Part                      | What lives there                                                                                                             |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| input (top of the script) | Keyboard, gamepad and touch all write into `keys` / `pressed`; double-tap run detection; on-screen buttons and stick.        |
-| audio, music              | Web Audio synth: `beep`, `sfx(name)`, one generated chiptune loop per chapter. No audio files.                               |
-| save / continue           | `saveGame`, `continueGame`, `savedSaga` (maps older save versions onto today's chapter list).                                |
-| original pixel sprites    | `makeSpec` builds a 36x40 sprite set from a look description (skin, hair kind, clothes, extras); drawn at 2x.                |
-| data                      | `FORM` (transformations), `CAST` (every fighter and enemy), `SHEETS` (sheet-driven characters), `SAGAS` (the chapters).      |
-| sprite sheets             | Embedded atlases, frame boxes and animation maps for sheet-driven characters.                                                |
-| prologue tutorial         | `TUT` steps and `tutUpdate`.                                                                                                 |
-| scenery                   | `PAINT` painters, `SCN` per-theme configuration, `buildScenery`, `setScene`, ambient particles, minimap canvas.              |
-| map                       | `genMap` (hand layout for the prologue, seeded generation elsewhere), tile helpers, collision.                               |
-| state                     | `G` (session and world state), `P` (the player).                                                                             |
-| equipment, training, shop | `ITEMS`, `SETS`, `REWARDS`, `gearTotals`, `stat`, `train`, `equipItem`, `buyItem`, `sellItem`, `respec`, `cleanLoadout`.     |
-| update                    | `update(dt)` switches on `G.state` (`title`, `play`, `clear`, `finisher`, `gameover`, `win`); player, enemy AI, projectiles. |
-| rendering                 | `draw()`: map, y-sorted entities and props, effects, HUD, dialog, menu, title.                                               |
+| File (load order) | What lives there                                                                                                              |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `core.js`         | Canvas, keyboard, gamepad and touch input (all write into `keys` / `pressed`), double-tap run, random helpers, sound effects. |
+| `music.js`        | One generated chiptune loop per chapter. No audio files.                                                                      |
+| `save.js`         | `saveGame`, `continueGame`, `savedSaga` (maps older save versions onto today's chapter list).                                 |
+| `sprites.js`      | `makeSpec` builds a 36x40 sprite set from a look description (skin, hair kind, clothes, extras); drawn at 2x.                 |
+| `fighters.js`     | `FORM` (transformations), `STANDIN` (the stand-in look), `CAST` (every fighter and enemy).                                    |
+| `sheets.js`       | `SHEETS`, the optional registry for player-supplied sprite sheets, atlas building, frame selection.                           |
+| `sagas.js`        | `SAGAS`: the chapters, their rosters, dialog and scenes.                                                                      |
+| `tutorial.js`     | `TUT` steps and `tutUpdate`.                                                                                                  |
+| `scenery.js`      | `PAINT` painters, `SCN` per-theme configuration, `buildScenery`, `setScene`, ambient particles, minimap canvas.               |
+| `map.js`          | `genMap` (hand layout for the prologue, seeded generation elsewhere), tile helpers, collision.                                |
+| `state.js`        | `G`, the session and world state.                                                                                             |
+| `equipment.js`    | `ITEMS`, `SETS`, `REWARDS`, `gearTotals`, `stat`, `train`, `equipItem`, `buyItem`, `sellItem`, `respec`, `cleanLoadout`.      |
+| `game.js`         | `P` (the player), `newPlayer`, `startGame`, `startSaga`, `makeEnemy`, damage and EXP helpers, story scenes.                   |
+| `update.js`       | `update(dt)` switches on `G.state` (`title`, `play`, `clear`, `finisher`, `gameover`, `win`); player, enemy AI, projectiles.  |
+| `render.js`       | `draw()`: map, y-sorted entities and props, effects, HUD, dialog, pause, title.                                               |
+| `menu.js`         | The Tab menu: tabs, input handling and drawing.                                                                               |
+| `main.js`         | The frame loop and boot.                                                                                                      |
+
+Function declarations are hoisted only inside their own file: code that runs while a file loads may call only functions from that file or an earlier one.
 
 Things that are already data-driven: enemies and bosses (`CAST`), chapters and rosters (`SAGAS`), transformations (`FORM`), items and sets (`ITEMS`, `SETS`), scenery (`SCN`), sheet characters (`SHEETS`).
 
@@ -39,7 +46,7 @@ Conventions that matter when editing:
 - `P.maxHp` / `P.maxKi` already include gear. `P.gearHp` / `P.gearKi` hold the gear share so saves can store the base value. Call `refreshGear()` after any change to `P.equip`.
 - Dying does not reload the save: `gameover` restarts the chapter with the player as they are. Anything that must not be farmable has to be budgeted on the player (see `P.trainLeft`), not reset in `startSaga`.
 - The page exposes its globals, so tests drive it with `page.evaluate` (`P`, `G`, `startSaga(n)`, `dmgEnemy`, `equipItem`, ...).
-- After every change: `npx prettier --write games/super-fury`, then extract the script and run `node --check` on it.
+- After every change: `npx prettier --write games/super-fury` from the repository root, then `node --check` on each changed file in `js/`.
 
 ## What works today
 
@@ -59,7 +66,7 @@ Each line was exercised by the tests in `tests/` or by a full playthrough.
 
 | Area        | Missing                                                                                                                                   |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Art         | Original replacements for the ripped sheets and portraits; unique item icons; equipment overlays on the fighter; portraits.               |
+| Art         | Sheets for the stand-in fighters; unique item icons; equipment overlays on the fighter; portraits.                                        |
 | Stats       | DEF and END are one stat; CRIT and REC exist only as gear effects; no per-stat equipment tiers.                                           |
 | Combat      | Heavy attack, target lock, perfect dodge, counters, guard break, status effects beyond stun, aerial attacks, boss phases with telegraphs. |
 | Characters  | One stat block shared by whoever is on screen. No party, no switching, no per-fighter level, skills or gear rules.                        |

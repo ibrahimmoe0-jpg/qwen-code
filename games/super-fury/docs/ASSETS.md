@@ -2,7 +2,7 @@
 
 ## What art the game accepts
 
-Original designs only: your own characters, creatures, items and places, with their own names, shapes and colours. The game does not take ripped or extracted art, and it does not take sprites that depict characters from an existing show or game, whether they were ripped, drawn by fans or generated.
+The game ships with code-drawn art only and never includes ripped or extracted art. Sprite sheets are optional and supplied by the player through the steps below.
 
 Style target: late Game Boy Advance action RPG. Chunky pixels, dark outlines, small fixed palettes, light from the upper left, three-quarter overhead view, compact proportions (no oversized heads), no anti-aliasing, no gradients.
 
@@ -63,20 +63,19 @@ Not read by the game yet, so not needed yet: heavy attack, block, dodge, knockdo
 
 ## Missing art
 
-### To replace (in the file now, ripped from GBA games)
+### Stand-in slots
 
-These embedded images are the only art in the game that is not original. Each needs an original design in its place. The names in the left column are the keys the code uses for them.
+The game ships with no sprite sheets. These slots are drawn as plain grey stand-in figures (a bald figure in a grey tunic with a coloured sash) until a sheet is registered for them. The names in the left column are the keys the code uses.
 
-| In the code                              | Used for                           | Needed                                                                  |
-| ---------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------- |
-| `goku` sheet                             | The player in base form            | Full animation set above.                                               |
-| `ssj`, `ssj3` sheets                     | The player in two powered-up forms | Full set each, or one base sheet plus a palette and hair swap per form. |
-| portrait strip (`PORTRAIT`)              | Dialog portraits                   | Six portraits, 28x28 art pixels each.                                   |
-| `vegeta`, `vegetabase` sheets            | A rival in story scenes            | idle, walk, a short dance loop (6 to 8 frames), portrait.               |
-| `gohan` sheet and its powered-up variant | The player in one chapter opening  | Full set, base and one powered-up form.                                 |
-| `frieza`, `friezagold` sheets            | One boss in two forms              | idle, walk, windup, hit, kiFire, hurt, lying, in three directions.      |
-
-Until originals exist, the quickest stand-in is the game's own code-drawn sprite builder (`makeSpec`), which every other character already uses.
+| In the code                                 | Used for                                       | Needed                                                                  |
+| ------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------- |
+| `goku` sheet                                | The player in base form                        | Full animation set above.                                               |
+| `ssj`, `ssj3` sheets                        | The player in the powered-up forms             | Full set each, or one base sheet plus a palette and hair swap per form. |
+| `vegeta`, `vegetabase` sheets               | A rival in story scenes and one boss fight     | idle, walk, a short dance loop (6 to 8 frames), attacks, portrait.      |
+| `gohan` sheet and its powered-up variant    | The player in one chapter opening              | Full set, base and one powered-up form.                                 |
+| `frieza`, `friezagold` sheets               | One boss in two forms                          | idle, walk, windup, hit, kiFire, hurt, lying, in three directions.      |
+| skins `black`, `blackclone`, `phantom`      | Three enemies recoloured from the `goku` sheet | Nothing extra: they follow the `goku` sheet once it exists.             |
+| portrait strip (`PORTRAIT`, `PORTRAIT_SRC`) | Dialog portraits                               | One 64x64 tile per name; without it the dialog shows the sprite.        |
 
 ### New art the systems could use
 
