@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Super Fury</title>
+    <meta
+      name="claude:search"
+      content="Super Fury is a browser action RPG in the style of a Game Boy Advance top-down brawler, following the Dragon Ball Super sagas across eleven chapters, opening with a tutorial on King Kai's planet. You walk, run, punch, fire ki blasts and Kamehamehas, guard, fly, transform through Super Saiyan forms, level up and spend stat points, and talk to characters between fights. Pixel art, chiptune music, keyboard, gamepad and touch controls, saves in the browser. Also known as a Buu's Fury style fan game."
+    />
+    <meta name="claude:viewport-fit-sides" content="cover" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0a12;
+        --fg: #e8e2ff;
+        --muted: #8f88b0;
+      }
+      html,
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: 'Courier New', monospace;
+        min-height: 100%;
+      }
+      #wrap {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        padding-block: 12px;
+        padding-left: max(16px, env(safe-area-inset-left, 0px));
+        padding-right: max(16px, env(safe-area-inset-right, 0px));
+      }
+      canvas {
+        width: min(100%, 1080px);
+        aspect-ratio: 3/2;
+        image-rendering: pixelated;
+        touch-action: none;
+        background: #000;
+        border: 3px solid #2a2440;
+        border-radius: 4px;
+        outline: none;
+      }
+      #help {
+        max-width: 1080px;
+        width: 100%;
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.6;
+      }
+      #help b {
+        color: var(--fg);
+      }
+      kbd {
+        background: #1d1930;
+        border: 1px solid #3a3358;
+        border-radius: 3px;
+        padding: 0 5px;
+        color: var(--fg);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="wrap">
+      <canvas id="c" width="720" height="480" tabindex="0"></canvas>
+      <div id="help">
+        <b>Move</b> <kbd>WASD</kbd>/<kbd>Arrows</kbd> (double-tap to run) &nbsp;
+        <b>Punch</b> <kbd>J</kbd> &nbsp; <b>Ki Blast</b> <kbd>K</kbd> (hold for
+        Kamehameha) &nbsp; <b>Dash</b> <kbd>L</kbd> &nbsp; <b>Fly</b>
+        <kbd>F</kbd> &nbsp; <b>Charge Ki</b> hold <kbd>Space</kbd> &nbsp;
+        <b>Transform</b> <kbd>T</kbd> &nbsp; <b>Guard</b> hold
+        <kbd>Shift</kbd> &nbsp; <b>Menu</b> <kbd>Tab</kbd> &nbsp; <b>Pause</b>
+        <kbd>Esc</kbd> &nbsp; <b>Talk / Continue</b> <kbd>Enter</kbd><br />
+        Unofficial fan game in the style of Dragon Ball Z: Buu's Fury, following
+        the Dragon Ball Super sagas. All pixel art is drawn in code; fighters
+        whose sprite sheets have not been supplied appear as plain stand-in
+        figures. Dragon Ball is a trademark of its respective owners; this is a
+        non-commercial homage.
+      </div>
+    </div>
+    <script src="js/core.js"></script>
+    <script src="js/music.js"></script>
+    <script src="js/save.js"></script>
+    <script src="js/sprites.js"></script>
+    <script src="js/fighters.js"></script>
+    <script src="js/sheets.js"></script>
+    <script src="js/sagas.js"></script>
+    <script src="js/tutorial.js"></script>
+    <script src="js/scenery.js"></script>
+    <script src="js/map.js"></script>
+    <script src="js/state.js"></script>
+    <script src="js/equipment.js"></script>
+    <script src="js/game.js"></script>
+    <script src="js/update.js"></script>
+    <script src="js/render.js"></script>
+    <script src="js/menu.js"></script>
+    <script src="js/saveslots.js"></script>
+    <script src="js/main.js"></script>
+  </body>
+</html>
