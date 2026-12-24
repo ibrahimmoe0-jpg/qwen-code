@@ -610,6 +610,7 @@ function drawTitle() {
       2,
       `rgba(255,255,255,${0.3 + 0.5 * Math.abs(Math.sin(G.t + i))})`,
     );
+  if (PICK.open) return drawPicker();
   text('DRAGON WARRIOR SAGA', W / 2, 110, 16, '#ffe050', 'center');
   text('SUPER FURY', W / 2, 165, 48, '#60c0ff', 'center');
   text(
@@ -634,15 +635,18 @@ function drawTitle() {
   show(CAST.beerus.spec, 470, 330, 'side', true, 3.3);
   if (Math.floor(G.t * 2) % 2 === 0)
     text('PRESS ENTER', W / 2, 400, 20, '#fff', 'center');
-  if (SAVE.data)
+  const li = latestSave();
+  if (li >= 0) {
+    const s = saveInfo(SAVE.slots[li]);
     text(
-      `C: CONTINUE  (Chapter ${savedSaga(SAVE.data) + 1}, Lv ${SAVE.data.lvl})`,
+      `LATEST SAVE  Slot ${li + 1}: Chapter ${s.saga + 1}, Lv ${s.lvl}`,
       W / 2,
       426,
       13,
       '#ffe050',
       'center',
     );
+  }
   text(
     `M: music ${AUDIO.music ? 'on' : 'off'}`,
     W - 14,

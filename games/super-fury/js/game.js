@@ -63,6 +63,7 @@ function newPlayer() {
     alloc: tracks(null, 0),
     trainLeft: tracks(null, TRAIN_CAP),
     got: [],
+    playT: 0,
   };
 }
 function setFacing(e, fx, fy) {

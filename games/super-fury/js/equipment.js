@@ -462,15 +462,18 @@ function cleanLoadout() {
     if (ITEMS[id] && ITEMS[id].slot === type) eq[slot] = id;
   }
   for (const id in P.bag || {})
-    if (ITEMS[id] && P.bag[id] >= 1) bag[id] = Math.floor(P.bag[id]);
+    if (Object.hasOwn(ITEMS, id) && P.bag[id] >= 1)
+      bag[id] = Math.floor(P.bag[id]);
   P.equip = eq;
   P.bag = bag;
-  P.zeni = P.zeni >= 0 ? Math.floor(P.zeni) : 0;
+  P.zeni = Number.isFinite(P.zeni) && P.zeni >= 0 ? Math.floor(P.zeni) : 0;
   P.train = tracks(P.train, 0);
   P.trained = tracks(P.trained, 0);
+  // progress past the next rank would keep the rank-up loop in train() busy forever
+  for (const k of TRACKS) if (P.train[k] >= trainNeed(k)) P.train[k] = 0;
   P.alloc = tracks(P.alloc, 0);
   P.trainLeft = tracks(P.trainLeft, TRAIN_CAP);
-  P.got = Array.isArray(P.got) ? [...P.got] : [];
+  P.got = Array.isArray(P.got) ? P.got.filter(Number.isInteger) : [];
   P.gearHp = P.gearKi = 0;
   refreshGear();
 }

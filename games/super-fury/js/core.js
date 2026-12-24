@@ -128,7 +128,9 @@ cv.addEventListener('pointerdown', (ev) => {
   ev.preventDefault();
   cv.setPointerCapture(ev.pointerId);
   const [x, y] = canvasPos(ev);
-  const btn = TOUCH_BTNS.find((b) => Math.hypot(x - b.x, y - b.y) < b.r + 8);
+  const btn =
+    G.state !== 'title' &&
+    TOUCH_BTNS.find((b) => Math.hypot(x - b.x, y - b.y) < b.r + 8);
   if (btn) {
     touchPointers.set(ev.pointerId, btn.code);
     if (!touch[btn.code]) pressed[btn.code] = true;
@@ -151,6 +153,10 @@ cv.addEventListener('pointerdown', (ev) => {
   tapAt(x, y);
 });
 function tapAt(x, y) {
+  if (G.state === 'title' && PICK.open) {
+    pickerTap(x, y);
+    return;
+  }
   if (G.state === 'play' && G.menu) {
     menuTap(x, y);
     return;
@@ -166,10 +172,6 @@ function tapAt(x, y) {
     for (const r of rows)
       if (Math.abs(y - r[0]) < Math.abs(y - best[0])) best = r;
     pressed[Math.abs(y - best[0]) < 16 ? best[1] : 'Enter'] = true;
-    return;
-  }
-  if (G.state === 'title') {
-    pressed[SAVE.data && Math.abs(y - 422) < 14 ? 'KeyC' : 'Enter'] = true;
     return;
   }
   if (G.state === 'gameover') {

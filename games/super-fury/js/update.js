@@ -636,9 +636,11 @@ function updateCam() {
 function update(dt) {
   switch (G.state) {
     case 'title':
-      if (pressed.Enter) startGame();
-      else if (pressed.KeyC && SAVE.data) continueGame();
-      else if (pressed.KeyM) toggleMusic();
+      if (PICK.open) handlePicker();
+      else if (pressed.Enter || pressed.KeyC) {
+        if (latestSave() >= 0) openPicker(1);
+        else if (pressed.Enter) newGame(0);
+      } else if (pressed.KeyM) toggleMusic();
       break;
     case 'play':
       if (G.dialog) {

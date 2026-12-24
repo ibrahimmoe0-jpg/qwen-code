@@ -353,7 +353,7 @@ const { chromium } = require('playwright');
     const stored = JSON.parse(localStorage.getItem('superfury.save'));
     check(
       'save is versioned',
-      stored.v === 4 && stored.maxHp === P.maxHp - 10,
+      stored.v === SAVE_V && stored.maxHp === P.maxHp - 10,
       `${stored.v} ${stored.maxHp}`,
     );
     P.zeni = 0;

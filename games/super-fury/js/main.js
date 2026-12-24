@@ -5,6 +5,7 @@ function loop(ts) {
   const dt = Math.min(0.05, (ts - last) / 1000 || 0);
   last = ts;
   G.t += dt;
+  if (G.state !== 'title' && !G.paused) P.playT += dt;
   pollGamepad();
   mergeKeys();
   if (G.hitStop > 0) G.hitStop -= dt;
@@ -20,9 +21,13 @@ ctx.imageSmoothingEnabled = false;
 cv.focus();
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot)
-  hot.snapshot(() => ({ save: G.state === 'title' ? null : SAVE.data }));
+  hot.snapshot(() => ({
+    save: G.state === 'title' ? null : SAVE.data,
+    slot: SAVE.slot,
+  }));
 const boot = (data) => {
   if (data && data.save) {
+    SAVE.slot = data.slot || 0;
     SAVE.data = data.save;
     continueGame();
   }
