@@ -8,7 +8,9 @@ const { chromium } = require('playwright');
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto('file://' + path.join(__dirname, '..', 'index.html'));
+  await page.goto(
+    'file://' + (process.env.GAME || path.join(__dirname, '..', 'index.html')),
+  );
   await page.waitForTimeout(800);
 
   const results = await page.evaluate(() => {
