@@ -71,7 +71,7 @@
         Kamehameha) &nbsp; <b>Dash</b> <kbd>L</kbd> &nbsp; <b>Fly</b>
         <kbd>F</kbd> &nbsp; <b>Charge Ki</b> hold <kbd>Space</kbd> &nbsp;
         <b>Transform</b> <kbd>T</kbd> &nbsp; <b>Guard</b> hold
-        <kbd>Shift</kbd> &nbsp; <b>Stats</b> <kbd>Tab</kbd> &nbsp; <b>Pause</b>
+        <kbd>Shift</kbd> &nbsp; <b>Menu</b> <kbd>Tab</kbd> &nbsp; <b>Pause</b>
         <kbd>Esc</kbd> &nbsp; <b>Talk / Continue</b> <kbd>Enter</kbd><br />
         Unofficial fan game in the style of Dragon Ball Z: Buu's Fury, following
         the Dragon Ball Super sagas. Goku's sprites and the dialog portraits are
@@ -181,7 +181,7 @@
         { code: 'KeyF', label: 'FLY', x: 672, y: 282, r: 18 },
         { code: 'Space', label: 'CHARGE', x: 540, y: 430, r: 22 },
         { code: 'KeyT', label: 'FORM', x: 696, y: 222, r: 16 },
-        { code: 'Tab', label: 'STATS', x: 360, y: 20, r: 14 },
+        { code: 'Tab', label: 'MENU', x: 360, y: 20, r: 14 },
         { code: 'Escape', label: 'PAUSE', x: 400, y: 20, r: 14 },
       ];
       const STICK = { x: 92, y: 388, r: 52, id: null, dx: 0, dy: 0 };
@@ -243,9 +243,7 @@
       });
       function tapAt(x, y) {
         if (G.state === 'play' && G.menu) {
-          const row = Math.round((y - 195) / 38);
-          if (row >= 0 && row < 4) pressed['Digit' + (row + 1)] = true;
-          else pressed.Tab = true;
+          menuTap(x, y);
           return;
         }
         if (G.state === 'play' && G.paused) {
@@ -622,7 +620,7 @@
       } catch (e) {}
       function saveGame() {
         const d = {
-          v: 3,
+          v: 4,
           saga: G.saga,
           kills: G.kills,
           uiMastered: !!P.uiMastered,
@@ -639,17 +637,30 @@
           'maxHp',
           'maxKi',
           'maxForm',
+          'zeni',
+          'bag',
+          'equip',
+          'train',
+          'trained',
+          'alloc',
+          'trainLeft',
+          'got',
         ])
           d[k] = P[k];
-        SAVE.data = d;
+        // stats are saved without gear; loading puts the gear bonuses back on
+        d.maxHp -= P.gearHp;
+        d.maxKi -= P.gearKi;
+        const json = JSON.stringify(d);
+        SAVE.data = JSON.parse(json);
         try {
-          localStorage.setItem('superfury.save', JSON.stringify(d));
+          localStorage.setItem('superfury.save', json);
         } catch (e) {}
       }
       function continueGame() {
         const d = SAVE.data;
         P = newPlayer();
         for (const k in d) if (k in P) P[k] = d[k];
+        cleanLoadout();
         P.hp = P.maxHp;
         P.ki = P.maxKi;
         G.kills = d.kills || 0;
@@ -657,7 +668,7 @@
         startSaga(Math.min(savedSaga(d), SAGAS.length - 1));
       }
       function savedSaga(d) {
-        if (d.v === 3) return d.saga || 0;
+        if (d.v >= 3) return d.saga || 0;
         if (d.v === 2) return (d.saga || 0) + 1;
         return ([0, 2, 3, 5, 8][d.saga || 0] || 0) + 1;
       }
@@ -5588,6 +5599,586 @@
         paused: false,
         touchUsed: false,
       };
+      // ---------- equipment, weighted training and the shop ----------
+      // Stacking: flat bonuses add up; percentages add up (they never compound) and each total is then clamped
+      // to CAPS; a set applies only the highest tier it has reached.
+      const SLOTS = [
+        ['head', 'HEAD', 'head'],
+        ['body', 'BODY', 'body'],
+        ['legs', 'LEGS', 'legs'],
+        ['hands', 'HANDS', 'hands'],
+        ['feet', 'FEET', 'feet'],
+        ['acc1', 'CHARM', 'acc'],
+        ['acc2', 'CHARM', 'acc'],
+        ['gear', 'TRAINING', 'gear'],
+      ];
+      const RARITY = [
+        ['Common', '#c8c8d0'],
+        ['Uncommon', '#60e060'],
+        ['Rare', '#50a0ff'],
+        ['Epic', '#c070ff'],
+        ['Legendary', '#ffb030'],
+        ['Mythical', '#ff5080'],
+      ];
+      // [label, shown as a percentage, lower is better]
+      const MODS = {
+        str: ['STR'],
+        pow: ['POW'],
+        end: ['END'],
+        spd: ['SPD'],
+        hp: ['MAX HP'],
+        ki: ['MAX KI'],
+        regen: ['HP/s'],
+        agi: ['AGILITY', 1],
+        move: ['MOVE', 1],
+        haste: ['ATTACK SPEED', 1],
+        exp: ['EXP', 1],
+        zeni: ['ZENI', 1],
+        melee: ['MELEE', 1],
+        blast: ['KI DAMAGE', 1],
+        charge: ['KI CHARGE', 1],
+        crit: ['CRIT', 1],
+        cost: ['KI COST', 1, 1],
+        dash: ['DASH WAIT', 1, 1],
+        tstr: ['STR TRAINING', 1],
+        tend: ['DEF TRAINING', 1],
+        tspd: ['AGI TRAINING', 1],
+        tpow: ['KI TRAINING', 1],
+        revive: ['REVIVE'],
+      };
+      const CAPS = {
+        agi: [-0.3, 0.3],
+        move: [-0.5, 0.3],
+        haste: [-0.3, 0.3],
+        exp: [0, 1],
+        zeni: [0, 1],
+        crit: [0, 0.5],
+        cost: [-0.5, 1],
+        dash: [-0.5, 0],
+        tstr: [0, 1],
+        tend: [0, 1],
+        tspd: [0, 1],
+        tpow: [0, 1],
+      };
+      const SETS = {
+        gravity: {
+          name: 'Gravity Training',
+          2: { exp: 0.1 },
+          3: { exp: 0.2, tstr: 0.15, tend: 0.15, tspd: 0.15, tpow: 0.15 },
+        },
+        tempest: {
+          name: 'Tempest',
+          2: { melee: 0.08 },
+          3: { melee: 0.15, crit: 0.05 },
+        },
+      };
+      // shop: first chapter that stocks the item; items without it are story rewards only
+      const ITEMS = {
+        band: {
+          name: 'Cloth Headband',
+          slot: 'head',
+          rarity: 0,
+          price: 60,
+          lvl: 1,
+          shop: 0,
+          mods: { crit: 0.03 },
+          desc: 'Keeps the sweat out of your eyes. A little.',
+        },
+        circlet: {
+          name: 'Focus Circlet',
+          slot: 'head',
+          rarity: 2,
+          price: 800,
+          lvl: 9,
+          shop: 4,
+          mods: { ki: 20, charge: 0.2 },
+          desc: 'A cool metal band that steadies the mind while gathering ki.',
+        },
+        crown: {
+          name: 'Crown of the Unbroken',
+          slot: 'head',
+          rarity: 5,
+          price: 6000,
+          lvl: 1,
+          mods: { str: 3, pow: 3, end: 3, spd: 3 },
+          desc: 'For whoever is still standing at the very end.',
+        },
+        gi: {
+          name: 'Training Gi',
+          slot: 'body',
+          rarity: 0,
+          price: 100,
+          lvl: 1,
+          shop: 0,
+          mods: { end: 1, hp: 10 },
+          desc: 'Plain, sturdy and easy to move in.',
+        },
+        wvest: {
+          name: 'Weighted Vest',
+          slot: 'body',
+          rarity: 1,
+          price: 300,
+          lvl: 3,
+          shop: 1,
+          set: 'gravity',
+          mods: { move: -0.1, agi: -0.05, exp: 0.2, tstr: 0.15, tend: 0.1 },
+          desc: 'Sewn-in weights. Everything is harder, so everything teaches more.',
+        },
+        cuirass: {
+          name: 'Battle Cuirass',
+          slot: 'body',
+          rarity: 1,
+          price: 450,
+          lvl: 5,
+          shop: 2,
+          mods: { end: 3, move: -0.03 },
+          desc: 'Shaped plates over the chest. Solid, a touch stiff.',
+        },
+        hvest: {
+          name: 'Heavy Weighted Vest',
+          slot: 'body',
+          rarity: 2,
+          price: 900,
+          lvl: 8,
+          shop: 3,
+          set: 'gravity',
+          mods: { move: -0.2, agi: -0.1, exp: 0.35, tstr: 0.25, tend: 0.2 },
+          desc: 'Twice the load of the first vest. Your legs will notice.',
+        },
+        robe: {
+          name: 'Stargazer Robe',
+          slot: 'body',
+          rarity: 2,
+          price: 1000,
+          lvl: 9,
+          shop: 4,
+          mods: { ki: 30, cost: -0.1, end: 1 },
+          desc: 'Woven to let ki flow with less waste.',
+        },
+        plate: {
+          name: 'Tempest Plate',
+          slot: 'body',
+          rarity: 3,
+          price: 2600,
+          lvl: 13,
+          shop: 6,
+          set: 'tempest',
+          mods: { end: 5, hp: 40, str: 2 },
+          desc: 'Storm-forged armour for fighters who never back off.',
+        },
+        xvest: {
+          name: 'Extreme Gravity Vest',
+          slot: 'body',
+          rarity: 3,
+          price: 2400,
+          lvl: 14,
+          shop: 6,
+          set: 'gravity',
+          mods: { move: -0.3, agi: -0.15, exp: 0.5, tstr: 0.35, tend: 0.3 },
+          desc: 'Like fighting at the bottom of the sea. The gains are enormous.',
+        },
+        pants: {
+          name: 'Sparring Trousers',
+          slot: 'legs',
+          rarity: 0,
+          price: 80,
+          lvl: 1,
+          shop: 0,
+          mods: { spd: 1 },
+          desc: 'Loose at the knee for quick footwork.',
+        },
+        leggings: {
+          name: 'Reinforced Leggings',
+          slot: 'legs',
+          rarity: 1,
+          price: 380,
+          lvl: 5,
+          shop: 2,
+          mods: { end: 2, hp: 15 },
+          desc: 'Padded where the kicks land.',
+        },
+        striders: {
+          name: 'Windrunner Leggings',
+          slot: 'legs',
+          rarity: 2,
+          price: 950,
+          lvl: 10,
+          shop: 5,
+          mods: { spd: 3, move: 0.05 },
+          desc: 'A feather-light weave that almost runs by itself.',
+        },
+        wraps: {
+          name: 'Hand Wraps',
+          slot: 'hands',
+          rarity: 0,
+          price: 90,
+          lvl: 1,
+          shop: 0,
+          mods: { str: 1 },
+          desc: 'Tight cloth wraps for a firmer fist.',
+        },
+        wbands: {
+          name: 'Weighted Wristbands',
+          slot: 'hands',
+          rarity: 1,
+          price: 250,
+          lvl: 3,
+          shop: 1,
+          set: 'gravity',
+          mods: { haste: -0.08, exp: 0.1, tstr: 0.15 },
+          desc: 'Lead-lined bands. Punches come out slower and count for more.',
+        },
+        conduit: {
+          name: 'Conduit Gloves',
+          slot: 'hands',
+          rarity: 2,
+          price: 900,
+          lvl: 9,
+          shop: 4,
+          mods: { pow: 3 },
+          desc: 'Threaded palms that focus every blast.',
+        },
+        gauntlets: {
+          name: 'Tempest Gauntlets',
+          slot: 'hands',
+          rarity: 3,
+          price: 2200,
+          lvl: 13,
+          shop: 6,
+          set: 'tempest',
+          mods: { str: 4, haste: 0.05 },
+          desc: 'Each punch lands like a thunderclap.',
+        },
+        shoes: {
+          name: 'Light Shoes',
+          slot: 'feet',
+          rarity: 0,
+          price: 90,
+          lvl: 1,
+          shop: 0,
+          mods: { move: 0.04 },
+          desc: 'Thin soles, quick steps.',
+        },
+        wboots: {
+          name: 'Weighted Boots',
+          slot: 'feet',
+          rarity: 1,
+          price: 250,
+          lvl: 3,
+          shop: 1,
+          set: 'gravity',
+          mods: { move: -0.08, exp: 0.1, tspd: 0.2 },
+          desc: 'Iron in the soles. Every dash is leg day.',
+        },
+        greaves: {
+          name: 'Tempest Greaves',
+          slot: 'feet',
+          rarity: 3,
+          price: 2000,
+          lvl: 13,
+          shop: 6,
+          set: 'tempest',
+          mods: { end: 2, spd: 2, hp: 20 },
+          desc: 'Heavy-looking boots that somehow never slow you down.',
+        },
+        sigil: {
+          name: 'Lucky Sigil',
+          slot: 'acc',
+          rarity: 1,
+          price: 420,
+          lvl: 4,
+          shop: 1,
+          mods: { crit: 0.06 },
+          desc: 'A stamped coin on a cord. Hits find weak spots more often.',
+        },
+        pendant: {
+          name: "Prospector's Pendant",
+          slot: 'acc',
+          rarity: 1,
+          price: 500,
+          lvl: 4,
+          shop: 1,
+          mods: { zeni: 0.3 },
+          desc: 'Beaten enemies seem to carry more zeni.',
+        },
+        belt: {
+          name: "Brawler's Belt",
+          slot: 'acc',
+          rarity: 2,
+          price: 900,
+          lvl: 7,
+          shop: 3,
+          mods: { melee: 0.12 },
+          desc: 'A wide leather belt that puts the hips behind every strike.',
+        },
+        amp: {
+          name: 'Ki Amplifier',
+          slot: 'acc',
+          rarity: 2,
+          price: 1100,
+          lvl: 8,
+          shop: 3,
+          mods: { blast: 0.2, cost: 0.25 },
+          desc: 'Stronger blasts and beams, paid for with extra ki.',
+        },
+        bracelet: {
+          name: 'Quickstep Bracelet',
+          slot: 'acc',
+          rarity: 2,
+          price: 1000,
+          lvl: 1,
+          mods: { dash: -0.3 },
+          desc: 'A light band that has you ready to dash again sooner.',
+        },
+        mantle: {
+          name: "Warden's Mantle",
+          slot: 'acc',
+          rarity: 3,
+          price: 2000,
+          lvl: 1,
+          mods: { end: 3, regen: 1.5 },
+          desc: 'A heavy cloak that slowly mends its wearer.',
+        },
+        ring: {
+          name: "Sage's Ring",
+          slot: 'acc',
+          rarity: 3,
+          price: 1800,
+          lvl: 1,
+          mods: { charge: 0.3, blast: 0.08 },
+          desc: 'Ki gathers faster and strikes a little harder.',
+        },
+        charm: {
+          name: 'Ember Charm',
+          slot: 'acc',
+          rarity: 4,
+          price: 4000,
+          lvl: 1,
+          mods: { revive: 1 },
+          desc: 'Once per chapter attempt it gets you back up at half health.',
+        },
+        ankle: {
+          name: 'Ankle Weights',
+          slot: 'gear',
+          rarity: 0,
+          price: 80,
+          lvl: 1,
+          shop: 1,
+          mods: { move: -0.05, exp: 0.05, tspd: 0.1 },
+          desc: 'Light weights for the first steps of weighted training.',
+        },
+        beads: {
+          name: 'Focus Beads',
+          slot: 'gear',
+          rarity: 1,
+          price: 400,
+          lvl: 5,
+          shop: 2,
+          mods: { charge: -0.15, exp: 0.05, tpow: 0.25 },
+          desc: 'Heavy beads that make gathering ki harder work.',
+        },
+        sgear: {
+          name: 'Supreme Training Gear',
+          slot: 'gear',
+          rarity: 4,
+          price: 5000,
+          lvl: 16,
+          shop: 8,
+          mods: {
+            move: -0.2,
+            haste: -0.1,
+            exp: 0.4,
+            tstr: 0.3,
+            tend: 0.3,
+            tspd: 0.3,
+            tpow: 0.3,
+          },
+          desc: 'A full harness of weights for those who train as hard as they fight.',
+        },
+      };
+      // chapter index -> item handed over when that chapter is cleared
+      const REWARDS = {
+        0: 'ankle',
+        2: 'mantle',
+        4: 'bracelet',
+        6: 'charm',
+        8: 'ring',
+        10: 'crown',
+      };
+      const TRACKS = ['str', 'end', 'spd', 'pow'],
+        TRAIN_NAME = { str: 'STR', end: 'DEF', spd: 'AGI', pow: 'KI' },
+        TRAIN_CAP = 40, // training points each track can earn per chapter, before gear multipliers
+        BAG_MAX = 24,
+        RESPEC_COST = 200,
+        MENU = { tab: 0, row: 0, pick: -1, note: '' };
+      function tracks(src, def) {
+        const o = {};
+        for (const k of TRACKS)
+          o[k] = src && Number.isFinite(src[k]) && src[k] >= 0 ? src[k] : def;
+        return o;
+      }
+      function gearTotals(eq) {
+        const t = { sets: [] },
+          count = {},
+          add = (m) => {
+            for (const k in m) t[k] += m[k];
+          };
+        for (const k in MODS) t[k] = 0;
+        for (const [slot] of SLOTS) {
+          const it = ITEMS[eq[slot]];
+          if (!it) continue;
+          add(it.mods);
+          if (it.set) count[it.set] = (count[it.set] || 0) + 1;
+        }
+        for (const s in count) {
+          const tier = Math.min(count[s], 3);
+          if (tier > 1) add(SETS[s][tier]);
+          t.sets.push([SETS[s].name, count[s], tier > 1]);
+        }
+        for (const k in CAPS) t[k] = clamp(t[k], CAPS[k][0], CAPS[k][1]);
+        return t;
+      }
+      let GEAR = gearTotals({});
+      const stat = (k) => (P[k] + GEAR[k]) * (k === 'spd' ? 1 + GEAR.agi : 1),
+        kiCost = (n) => Math.round(n * (1 + GEAR.cost)),
+        trainNeed = (k) => 40 + 25 * P.trained[k],
+        sellPrice = (id) => Math.floor(ITEMS[id].price / 2),
+        bagCount = () => Object.values(P.bag).reduce((a, n) => a + n, 0);
+      function refreshGear() {
+        GEAR = gearTotals(P.equip);
+        P.maxHp += GEAR.hp - P.gearHp;
+        P.maxKi += GEAR.ki - P.gearKi;
+        P.gearHp = GEAR.hp;
+        P.gearKi = GEAR.ki;
+        P.hp = Math.min(P.hp, P.maxHp);
+        P.ki = Math.min(P.ki, P.maxKi);
+      }
+      // a damaged or older save keeps only what this version knows
+      function cleanLoadout() {
+        const eq = {},
+          bag = {};
+        for (const [slot, , type] of SLOTS) {
+          const id = P.equip && P.equip[slot];
+          if (ITEMS[id] && ITEMS[id].slot === type) eq[slot] = id;
+        }
+        for (const id in P.bag || {})
+          if (ITEMS[id] && P.bag[id] >= 1) bag[id] = Math.floor(P.bag[id]);
+        P.equip = eq;
+        P.bag = bag;
+        P.zeni = P.zeni >= 0 ? Math.floor(P.zeni) : 0;
+        P.train = tracks(P.train, 0);
+        P.trained = tracks(P.trained, 0);
+        P.alloc = tracks(P.alloc, 0);
+        P.trainLeft = tracks(P.trainLeft, TRAIN_CAP);
+        P.got = Array.isArray(P.got) ? [...P.got] : [];
+        P.gearHp = P.gearKi = 0;
+        refreshGear();
+      }
+      function bagAdd(id, n) {
+        P.bag[id] = (P.bag[id] || 0) + n;
+        if (P.bag[id] <= 0) delete P.bag[id];
+      }
+      function raiseStat(k) {
+        P[k]++;
+        if (k === 'pow') {
+          P.maxKi += 3;
+          P.ki += 3;
+        }
+        if (k === 'end') {
+          P.maxHp += 4;
+          P.hp += 4;
+        }
+      }
+      // permanent stat training: only real fights count, each chapter gives a fixed budget per track,
+      // and every rank costs more than the one before
+      function train(k, n) {
+        n = Math.min(n, P.trainLeft[k]);
+        if (n <= 0) return;
+        P.trainLeft[k] -= n;
+        P.train[k] += n * (1 + GEAR['t' + k]);
+        while (P.train[k] >= trainNeed(k)) {
+          P.train[k] -= trainNeed(k);
+          P.trained[k]++;
+          raiseStat(k);
+          addText(P.x, P.y - 96, `${TRAIN_NAME[k]} +1 TRAINING`, '#80ffb0');
+          sfx('levelup');
+        }
+      }
+      function refuse(msg) {
+        MENU.note = msg;
+        beep(140, 0.1, 'square', 0.03);
+        return false;
+      }
+      function equipItem(slot, id) {
+        const cur = P.equip[slot],
+          it = ITEMS[id];
+        if (id) {
+          if (!P.bag[id] || it.slot !== SLOTS.find((s) => s[0] === slot)[2])
+            return false;
+          if (P.lvl < it.lvl) return refuse(`${it.name} needs level ${it.lvl}`);
+          bagAdd(id, -1);
+          P.equip[slot] = id;
+        } else {
+          if (!cur) return false;
+          if (bagCount() >= BAG_MAX) return refuse('The bag is full');
+          delete P.equip[slot];
+        }
+        if (cur) bagAdd(cur, 1);
+        refreshGear();
+        beep(520, 0.08, 'triangle', 0.04);
+        return true;
+      }
+      function buyItem(id) {
+        const it = ITEMS[id];
+        if (P.zeni < it.price) return refuse('Not enough zeni');
+        if (bagCount() >= BAG_MAX) return refuse('The bag is full');
+        P.zeni -= it.price;
+        bagAdd(id, 1);
+        MENU.note = `Bought ${it.name}`;
+        beep(660, 0.08, 'triangle', 0.04);
+        return true;
+      }
+      function sellItem(id) {
+        if (!P.bag[id]) return false;
+        bagAdd(id, -1);
+        P.zeni += sellPrice(id);
+        beep(440, 0.08, 'triangle', 0.04);
+        return true;
+      }
+      function respec() {
+        const n = TRACKS.reduce((a, k) => a + P.alloc[k], 0);
+        if (!n) return refuse('No spent stat points to reset');
+        if (P.zeni < RESPEC_COST) return refuse('Not enough zeni');
+        P.zeni -= RESPEC_COST;
+        for (const k of TRACKS) P[k] -= P.alloc[k];
+        P.maxHp -= 4 * P.alloc.end;
+        P.maxKi -= 3 * P.alloc.pow;
+        P.hp = Math.min(P.hp, P.maxHp);
+        P.ki = Math.min(P.ki, P.maxKi);
+        P.pts += n;
+        P.alloc = tracks(null, 0);
+        MENU.note = `${n} stat points returned`;
+        beep(660, 0.08, 'triangle', 0.04);
+        return true;
+      }
+      // story rewards always fit, even in a full bag
+      function grantReward(saga) {
+        const id = REWARDS[saga];
+        if (!id || P.got.includes(saga)) return;
+        P.got.push(saga);
+        bagAdd(id, 1);
+        G.newGear = ITEMS[id].name;
+      }
+      function emberRevive() {
+        if (!GEAR.revive || G.revived) return false;
+        G.revived = true;
+        P.hp = Math.round(P.maxHp / 2);
+        P.inv = 1.5;
+        puff(P.x, P.y - 30, '#ffb030');
+        showMsg('Ember Charm: back on your feet!', 3);
+        sfx('levelup');
+        return true;
+      }
       let P = newPlayer();
       window.__G = G;
       window.__P = () => P;
@@ -5641,6 +6232,16 @@
           running: false,
           runByStick: false,
           uiMastered: false,
+          zeni: 0,
+          bag: {},
+          equip: {},
+          gearHp: 0,
+          gearKi: 0,
+          train: tracks(null, 0),
+          trained: tracks(null, 0),
+          alloc: tracks(null, 0),
+          trainLeft: tracks(null, TRAIN_CAP),
+          got: [],
         };
       }
       function setFacing(e, fx, fy) {
@@ -5656,6 +6257,7 @@
       function startGame() {
         P = newPlayer();
         applyMastery();
+        refreshGear();
         G.kills = 0;
         startSaga(0);
       }
@@ -5674,6 +6276,7 @@
         setHero(S.hero || 'goku');
         G.boss = null;
         G.menu = false;
+        G.revived = false;
         G.reinforced = false;
         G.midDone = false;
         G.actors = [];
@@ -5860,16 +6463,27 @@
       }
 
       function meleeDmg() {
-        return (8 + P.str * 2) * FORM[P.form].dmg * (P.combo === 2 ? 1.5 : 1);
+        return (
+          (8 + stat('str') * 2) *
+          FORM[P.form].dmg *
+          (P.combo === 2 ? 1.5 : 1) *
+          (1 + GEAR.melee)
+        );
       }
       function kiDmg() {
-        return (10 + P.pow * 2) * FORM[P.form].dmg;
+        return (10 + stat('pow') * 2) * FORM[P.form].dmg * (1 + GEAR.blast);
       }
       function moveSpeed() {
-        return (2.2 + P.spd * 0.1) * FORM[P.form].spd * (P.flying ? 1.3 : 1);
+        return (
+          (2.2 + stat('spd') * 0.1) *
+          FORM[P.form].spd *
+          (P.flying ? 1.3 : 1) *
+          (1 + GEAR.move)
+        );
       }
 
       function gainExp(n) {
+        n = Math.round(n * (1 + GEAR.exp));
         P.exp += n;
         addText(P.x, P.y - 80, `+${n} EXP`, '#ffe050');
         while (P.exp >= P.expNext) {
@@ -5904,8 +6518,9 @@
         }
         const dmg = Math.max(
           1,
-          Math.round((raw * 1.2 - P.end * 1.0) * FORM[P.form].def),
+          Math.round((raw * 1.2 - stat('end') * 1.0) * FORM[P.form].def),
         );
+        train('end', P.guarding ? 1 : 2);
         if (P.guarding) {
           const g = Math.max(1, Math.round(dmg * 0.25));
           P.hp -= g;
@@ -5924,6 +6539,7 @@
               finishSurvive();
               return;
             }
+            if (emberRevive()) return;
             P.hp = 0;
             G.state = 'gameover';
             G.dialog = null;
@@ -5953,6 +6569,7 @@
             finishSurvive();
             return;
           }
+          if (emberRevive()) return;
           P.hp = 0;
           G.state = 'gameover';
           G.dialog = null;
@@ -5971,7 +6588,9 @@
           beep(300, 0.1, 'triangle', 0.04);
           return;
         }
-        dmg = Math.max(1, Math.round(dmg));
+        const crit = Math.random() < GEAR.crit;
+        dmg = Math.max(1, Math.round(crit ? dmg * 1.5 : dmg));
+        if (!e.def.passive) train(kind === 'ki' ? 'pow' : 'str', 1);
         e.hp -= dmg;
         e.hurtT = 0.2;
         G.hitStop = Math.max(
@@ -5987,7 +6606,12 @@
         }
         if (!e.def.boss && !e.def.heavy && e.state !== 'special')
           e.state = 'approach';
-        addText(e.x, e.y - 76, `${dmg}`, kind === 'ki' ? '#80d0ff' : '#fff');
+        addText(
+          e.x,
+          e.y - 76,
+          crit ? `${dmg}!` : `${dmg}`,
+          crit ? '#ffd040' : kind === 'ki' ? '#80d0ff' : '#fff',
+        );
         spark(e.x, e.y - 34, kind === 'ki' ? '#80d0ff' : '#ffe0a0', 5);
         sfx(kind === 'ki' ? 'kihit' : 'punch');
         if (e.hp <= 0) killEnemy(e);
@@ -5998,6 +6622,11 @@
         G.kills++;
         puff(e.x, e.y - 30, e.def.skin);
         gainExp(e.def.exp);
+        const zeni = Math.round(e.def.exp * (1 + GEAR.zeni));
+        if (zeni) {
+          P.zeni += zeni;
+          addText(e.x, e.y - 56, `+${zeni} Z`, '#ffd040');
+        }
         if (!e.def.boss && Math.random() < 0.22)
           G.drops.push({ x: e.x, y: e.y, t: 14 });
         const S = SAGAS[G.saga];
@@ -6241,6 +6870,8 @@
         if (P.dashCd > 0) P.dashCd -= dt;
         if (P.comboT > 0) P.comboT -= dt;
         else P.combo = 0;
+        if (GEAR.regen && P.hp > 0)
+          P.hp = Math.min(P.maxHp, P.hp + GEAR.regen * dt);
         moveEnt(P, P.vx * f, P.vy * f, P.flying);
         P.vx *= Math.pow(0.8, f);
         P.vy *= Math.pow(0.8, f);
@@ -6343,7 +6974,7 @@
           const kame = P.kHold > 0.25;
           P.charging = !!keys.Space && !kame && !P.flying;
           if (P.charging) {
-            P.ki = Math.min(P.maxKi, P.ki + 28 * dt);
+            P.ki = Math.min(P.maxKi, P.ki + 28 * (1 + GEAR.charge) * dt);
             if (Math.random() < 0.6)
               G.parts.push({
                 x: P.x + rnd(-16, 16),
@@ -6392,7 +7023,16 @@
             }
             if (pressed.KeyL && P.dashCd <= 0) {
               P.dashT = 0.18;
-              P.dashCd = 0.6;
+              P.dashCd = 0.6 * (1 + GEAR.dash);
+              if (
+                G.enemies.some(
+                  (e) =>
+                    e.aggro &&
+                    !e.def.passive &&
+                    Math.hypot(e.x - P.x, e.y - P.y) < 260,
+                )
+              )
+                train('spd', 1);
               sfx('dash');
             }
             if (pressed.KeyJ) {
@@ -6401,8 +7041,9 @@
                 P.combo = P.comboT > 0 ? (P.combo + 1) % 3 : 0;
                 P.comboT = 0.6;
                 P.attackDur =
-                  Math.max(0.16, 0.3 - P.spd * 0.004) *
-                  (P.combo === 2 ? 1.3 : 1);
+                  (Math.max(0.16, 0.3 - stat('spd') * 0.004) *
+                    (P.combo === 2 ? 1.3 : 1)) /
+                  (1 + GEAR.haste);
                 P.attackT = P.attackDur;
                 P.attackKind = 'melee';
                 P.hitDone = false;
@@ -6427,10 +7068,13 @@
           } else if (P.kDown || pressed.KeyK) {
             P.kDown = false;
             const [ax, ay] = aimVec();
-            if (P.kHold >= 0.6 && P.ki < 40)
-              showMsg('Not enough ki for a Kamehameha (need 40)', 1.5);
-            if (P.kHold >= 0.6 && P.ki >= 40) {
-              P.ki -= 40;
+            if (P.kHold >= 0.6 && P.ki < kiCost(40))
+              showMsg(
+                `Not enough ki for a Kamehameha (need ${kiCost(40)})`,
+                1.5,
+              );
+            if (P.kHold >= 0.6 && P.ki >= kiCost(40)) {
+              P.ki -= kiCost(40);
               G.projs.push({
                 x: P.x + ax * 20,
                 y: P.y - 10 + ay * 10,
@@ -6439,7 +7083,8 @@
                 vx: ax * 6.5,
                 vy: ay * 6.5,
                 r: 18,
-                dmg: (40 + P.pow * 6) * FORM[P.form].dmg,
+                dmg:
+                  (40 + stat('pow') * 6) * FORM[P.form].dmg * (1 + GEAR.blast),
                 color: '#60c0ff',
                 owner: 'p',
                 pierce: true,
@@ -6454,8 +7099,8 @@
               P.attackDur = 0.35;
               P.attackKind = 'kame';
               P.hitDone = true;
-            } else if (P.ki >= 10) {
-              P.ki -= 10;
+            } else if (P.ki >= kiCost(10)) {
+              P.ki -= kiCost(10);
               G.projs.push({
                 x: P.x + ax * 20,
                 y: P.y - 8 + ay * 8,
@@ -6857,26 +7502,196 @@
         }
         G.drops = G.drops.filter((d) => d.t > 0);
       }
+      const TABS = ['STATUS', 'EQUIPMENT', 'BUY', 'SELL'],
+        TAB_X = [56, 130, 230, 280],
+        STATS = [
+          ['str', 'STRENGTH', 'melee damage'],
+          ['pow', 'POWER', 'ki damage, max ki'],
+          ['end', 'ENDURANCE', 'damage taken, max HP'],
+          ['spd', 'SPEED', 'movement, attack rate'],
+        ],
+        HINTS = [
+          '1-4 or ENTER: spend a point    A/D: next tab    TAB: close',
+          'ENTER: change    K: take off    A/D: next tab    TAB: close',
+          'ENTER: buy    A/D: next tab    TAB: close',
+          'ENTER: sell one    A/D: next tab    TAB: close',
+        ],
+        GOOD = '#60e060',
+        BAD = '#ff6060',
+        rowY = (i) => 100 + i * 26,
+        scrollTop = (sel, n) => clamp(sel - 4, 0, Math.max(0, n - 8));
+      // 8x8 glyph per slot type, tinted with the item's rarity colour
+      const ICONS = {
+        head: [
+          '..####..',
+          '.######.',
+          '########',
+          '########',
+          '##....##',
+          '#......#',
+          '........',
+          '........',
+        ],
+        body: [
+          '##....##',
+          '###..###',
+          '########',
+          '.######.',
+          '.######.',
+          '.######.',
+          '.######.',
+          '.######.',
+        ],
+        legs: [
+          '.######.',
+          '.######.',
+          '.######.',
+          '.##..##.',
+          '.##..##.',
+          '.##..##.',
+          '.##..##.',
+          '.##..##.',
+        ],
+        hands: [
+          '..#.#.#.',
+          '..#.#.#.',
+          '#.#####.',
+          '#######.',
+          '#######.',
+          '.######.',
+          '..####..',
+          '..####..',
+        ],
+        feet: [
+          '..###...',
+          '..###...',
+          '..###...',
+          '..###...',
+          '..####..',
+          '..######',
+          '..######',
+          '........',
+        ],
+        acc: [
+          '..####..',
+          '.#....#.',
+          '#......#',
+          '#......#',
+          '#......#',
+          '#......#',
+          '.#....#.',
+          '..####..',
+        ],
+        gear: [
+          '........',
+          '##....##',
+          '##....##',
+          '########',
+          '########',
+          '##....##',
+          '##....##',
+          '........',
+        ],
+      };
+      function itemIcon(x, y, type, color) {
+        px(x, y, 20, 20, '#000');
+        px(x + 1, y + 1, 18, 18, '#221c3a');
+        ICONS[type].forEach((row, j) => {
+          for (let i = 0; i < 8; i++)
+            if (row[i] === '#') px(x + 2 + i * 2, y + 2 + j * 2, 2, 2, color);
+        });
+      }
+      // bag items that go in a slot, led by null (take it off) when the slot is filled
+      function fits(slot) {
+        const type = SLOTS.find((s) => s[0] === slot)[2];
+        return [
+          ...(P.equip[slot] ? [null] : []),
+          ...Object.keys(P.bag).filter((id) => ITEMS[id].slot === type),
+        ];
+      }
+      // the slot a bag or shop item would go into: the first free one of its type, else the first
+      function targetSlot(it) {
+        const s = SLOTS.filter((s) => s[2] === it.slot).map((s) => s[0]);
+        return s.find((k) => !P.equip[k]) || s[0];
+      }
+      function menuRows() {
+        if (MENU.tab === 0) return STATS.map((s) => s[0]);
+        if (MENU.tab === 1)
+          return MENU.pick < 0
+            ? SLOTS.map((s) => s[0])
+            : fits(SLOTS[MENU.row][0]);
+        if (MENU.tab === 2)
+          return [
+            ...Object.keys(ITEMS).filter((id) => ITEMS[id].shop <= G.saga),
+            'respec',
+          ];
+        return Object.keys(P.bag);
+      }
+      function spendPoint(k) {
+        if (P.pts <= 0) return;
+        P.pts--;
+        P.alloc[k]++;
+        raiseStat(k);
+        beep(520, 0.08, 'triangle', 0.04);
+      }
       function handleMenu() {
-        const spend = (k) => {
-          if (P.pts > 0) {
-            P.pts--;
-            P[k]++;
-            if (k === 'pow') {
-              P.maxKi += 3;
-              P.ki += 3;
-            }
-            if (k === 'end') {
-              P.maxHp += 4;
-              P.hp += 4;
-            }
-            beep(520, 0.08, 'triangle', 0.04);
+        const up = pressed.KeyW || pressed.ArrowUp,
+          down = pressed.KeyS || pressed.ArrowDown,
+          side =
+            (pressed.KeyD || pressed.ArrowRight ? 1 : 0) -
+            (pressed.KeyA || pressed.ArrowLeft ? 1 : 0),
+          ok = pressed.Enter || pressed.KeyJ,
+          back = pressed.KeyK || pressed.Backspace,
+          picking = MENU.pick >= 0,
+          cur = picking ? 'pick' : 'row';
+        if (up || down || side || ok || back) MENU.note = '';
+        if (side && !picking) {
+          MENU.tab = (MENU.tab + side + TABS.length) % TABS.length;
+          MENU.row = 0;
+        }
+        const rows = menuRows(),
+          n = rows.length;
+        MENU[cur] = n ? (MENU[cur] + (down ? 1 : 0) - (up ? 1 : 0) + n) % n : 0;
+        const sel = rows[MENU[cur]];
+        if (MENU.tab === 0) {
+          // only ENTER and the digits spend points, so a stray punch press cannot
+          for (let i = 0; i < 4; i++)
+            if (pressed['Digit' + (i + 1)]) spendPoint(STATS[i][0]);
+          if (pressed.Enter) spendPoint(sel);
+        } else if (MENU.tab === 1) {
+          const slot = SLOTS[MENU.row][0];
+          if (picking) {
+            if (back || (ok && equipItem(slot, sel))) MENU.pick = -1;
+          } else if (ok) {
+            if (fits(slot).length) MENU.pick = 0;
+            else refuse('Nothing in the bag fits this slot');
+          } else if (back) equipItem(slot, null);
+        } else if (ok && sel) {
+          if (MENU.tab === 3) sellItem(sel);
+          else if (sel === 'respec') respec();
+          else buyItem(sel);
+        }
+      }
+      function menuTap(x, y) {
+        const picking = MENU.pick >= 0,
+          cur = picking ? 'pick' : 'row',
+          r = Math.round((y - 96) / 26);
+        if (x < 40 || x > 680 || y < 34 || y > 446) pressed.Tab = true;
+        else if (y < 72) {
+          if (!picking) {
+            MENU.tab = Math.max(0, TAB_X.filter((t) => x >= t - 8).length - 1);
+            MENU.row = 0;
           }
-        };
-        if (pressed.Digit1) spend('str');
-        if (pressed.Digit2) spend('pow');
-        if (pressed.Digit3) spend('end');
-        if (pressed.Digit4) spend('spd');
+        } else if (MENU.tab === 0) {
+          const i = Math.round((y - 124) / 34);
+          if (i >= 0 && i < 4) pressed['Digit' + (i + 1)] = true;
+        } else if (picking && x < 350) MENU.pick = -1;
+        else if (r >= 0 && r < 8) {
+          const rows = menuRows(),
+            i = scrollTop(MENU[cur], rows.length) + r;
+          if (i === MENU[cur]) pressed.Enter = true;
+          else if (i < rows.length) MENU[cur] = i;
+        }
       }
       function updateCam() {
         G.camX = clamp(P.x - W / 2, 0, MW * TS - W);
@@ -6928,6 +7743,15 @@
             if (pressed.Tab) {
               G.menu = !G.menu;
               if (G.menu && G.tut) G.tut.menu = true;
+              if (G.menu) {
+                Object.assign(MENU, {
+                  tab: 0,
+                  row: 0,
+                  pick: -1,
+                  note: G.newGear ? `New: ${G.newGear} (see EQUIPMENT)` : '',
+                });
+                G.newGear = null;
+              }
             }
             if (G.menu) {
               handleMenu();
@@ -6959,6 +7783,7 @@
             G.timer -= dt;
             if (G.timer <= 0) {
               G.state = 'play';
+              grantReward(G.saga);
               const rw = SAGAS[G.saga].reward;
               if (rw && rw.maxKi) P.maxKi += rw.maxKi;
               showDialog(
@@ -6968,6 +7793,7 @@
                 () => {
                   P.hp = P.maxHp;
                   P.ki = P.maxKi;
+                  P.trainLeft = tracks(null, TRAIN_CAP);
                   startSaga(G.saga + 1);
                 },
               );
@@ -6976,7 +7802,11 @@
           case 'finisher':
             updateMisc(dt);
             G.timer += dt;
-            if (G.timer > 4) G.state = 'win';
+            if (G.timer > 4) {
+              G.state = 'win';
+              grantReward(G.saga);
+              saveGame();
+            }
             break;
           case 'gameover':
             updateMisc(dt);
@@ -7464,6 +8294,8 @@
         if (forms) text('[T]', 58 + forms * 12, 71, 9, '#aaa');
         if (P.pts > 0)
           text(`[TAB] +${P.pts} pts`, 234, 71, 10, '#ffe050', 'right');
+        else if (G.newGear)
+          text('[TAB] new gear', 234, 71, 10, '#80ffb0', 'right');
         else if (P.flying) text('FLYING', 234, 71, 9, '#9fe8ff', 'right');
         if (P.kHold > 0.25)
           bar(
@@ -7473,7 +8305,19 @@
             5,
             Math.min(P.kHold, 0.6),
             0.6,
-            P.kHold >= 0.6 ? (P.ki >= 40 ? '#fff' : '#ff6060') : '#60c0ff',
+            P.kHold >= 0.6
+              ? P.ki >= kiCost(40)
+                ? '#fff'
+                : '#ff6060'
+              : '#60c0ff',
+          );
+        if (GEAR.exp > 0)
+          text(
+            `WEIGHTS EXP +${Math.round(GEAR.exp * 100)}%`,
+            12,
+            88,
+            9,
+            '#80ffb0',
           );
         const S = SAGAS[G.saga];
         if (G.tut && G.tut.step >= 0 && G.tut.step < TUT.length && !G.dialog) {
@@ -7654,24 +8498,233 @@
           'center',
         );
       }
-      function drawMenu() {
-        panel(160, 90, 400, 300);
-        text('STAT POINTS', W / 2, 125, 22, '#ffe050', 'center');
-        text(`Points to spend: ${P.pts}`, W / 2, 152, 14, '#fff', 'center');
-        const rows = [
-          ['1', 'STRENGTH', P.str, 'melee damage'],
-          ['2', 'POWER', P.pow, 'ki damage, max ki'],
-          ['3', 'ENDURANCE', P.end, 'damage taken, max HP'],
-          ['4', 'SPEED', P.spd, 'movement, attack rate'],
-        ];
-        rows.forEach((r, i) => {
-          const y = 195 + i * 38;
-          text(`[${r[0]}]`, 185, y, 16, '#8060ff');
-          text(r[1], 225, y, 15);
-          text(String(r[2]), 345, y, 16, '#ffe050');
-          text(r[3], 385, y, 11, '#aaa');
+      function modParts(m) {
+        const out = [];
+        for (const k in MODS) {
+          const v = m[k],
+            [label, pct, lower] = MODS[k];
+          if (!v || Math.abs(v) < 1e-9) continue;
+          out.push([
+            k === 'revive'
+              ? label
+              : `${label} ${v > 0 ? '+' : ''}${pct ? Math.round(v * 100) + '%' : Math.round(v * 10) / 10}`,
+            v > 0 !== !!lower,
+          ]);
+        }
+        return out;
+      }
+      function drawParts(parts, x, y) {
+        const x0 = x;
+        for (const [s, good] of parts) {
+          const w = s.length * 6.6 + 14;
+          if (x + w > 672) {
+            x = x0;
+            y += 14;
+          }
+          text(s, x, y, 11, good ? GOOD : BAD);
+          x += w;
+        }
+      }
+      // item card; with a slot it also shows what equipping `id` there would change
+      function drawDetail(it, slot, id) {
+        px(52, 314, 616, 2, '#4a4468');
+        if (!it) return;
+        text(it.name, 56, 336, 14, RARITY[it.rarity][1]);
+        text(
+          `${RARITY[it.rarity][0]} · Lv ${it.lvl}${it.set ? ` · ${SETS[it.set].name} set` : ''}`,
+          664,
+          336,
+          10,
+          P.lvl < it.lvl ? BAD : '#aaa',
+          'right',
+        );
+        text(it.desc, 56, 352, 11, '#c8c8d0', 'left', false);
+        drawParts(modParts(it.mods), 56, 370);
+        if (slot) {
+          const then = gearTotals({ ...P.equip, [slot]: id }),
+            d = {};
+          for (const k in MODS) d[k] = then[k] - GEAR[k];
+          const parts = modParts(d);
+          text(parts.length ? 'Change:' : 'No change', 56, 404, 10, '#aaa');
+          drawParts(parts, 112, 404);
+        }
+      }
+      function drawList(rows, sel, x, label) {
+        const top = scrollTop(sel, rows.length);
+        rows.slice(top, top + 8).forEach((r, i) => {
+          const y = rowY(i),
+            [name, color, type, info, infoColor] = label(r);
+          if (top + i === sel) text('>', x - 10, y, 14, '#ffe050');
+          itemIcon(x + 2, y - 14, type, color);
+          text(name, x + 28, y, 13, color);
+          text(info, 664, y, 12, infoColor, 'right');
         });
-        text('TAB / ESC to close', W / 2, 365, 12, '#aaa', 'center');
+        if (top + 8 < rows.length) text('more', 664, 304, 9, '#aaa', 'right');
+      }
+      function drawStatusTab() {
+        text(
+          `Points to spend: ${P.pts}`,
+          56,
+          92,
+          13,
+          P.pts ? '#ffe050' : '#fff',
+        );
+        STATS.forEach(([k, name, desc], i) => {
+          const y = 124 + i * 34,
+            g = Math.round((stat(k) - P[k]) * 10) / 10;
+          if (i === MENU.row) text('>', 44, y, 14, '#ffe050');
+          text(`[${i + 1}]`, 56, y, 14, '#8060ff');
+          text(name, 92, y, 14);
+          text(String(P[k]), 194, y, 15, '#ffe050');
+          if (g)
+            text(`${g > 0 ? '+' : ''}${g}`, 226, y, 12, g > 0 ? GOOD : BAD);
+          text(desc, 92, y + 13, 10, '#aaa', 'left', false);
+        });
+        text(
+          `MAX HP ${P.maxHp}${GEAR.hp ? ` (${GEAR.hp} from gear)` : ''}`,
+          56,
+          272,
+          12,
+        );
+        text(
+          `MAX KI ${P.maxKi}${GEAR.ki ? ` (${GEAR.ki} from gear)` : ''}`,
+          56,
+          290,
+          12,
+        );
+        const fx = {};
+        for (const k in MODS) if (MODS[k][1] || k === 'regen') fx[k] = GEAR[k];
+        for (const k of TRACKS) fx['t' + k] = 0;
+        text('GEAR EFFECTS', 56, 318, 10, '#aaa');
+        const parts = modParts(fx);
+        if (parts.length) drawParts(parts, 56, 334);
+        else text('none', 56, 334, 11, '#6a6488');
+        GEAR.sets.forEach(([name, n, on], i) =>
+          text(`${name} set ${n}/3`, 56 + i * 220, 408, 11, on ? GOOD : '#aaa'),
+        );
+        text('TRAINING', 440, 92, 13, '#80ffb0');
+        TRACKS.forEach((k, i) => {
+          const y = 120 + i * 44,
+            m = GEAR['t' + k];
+          text(`${TRAIN_NAME[k]} +${P.trained[k]}`, 440, y, 12);
+          text(
+            `x${(1 + m).toFixed(2)}`,
+            664,
+            y,
+            11,
+            m ? GOOD : '#aaa',
+            'right',
+          );
+          bar(440, y + 6, 224, 8, P.train[k], trainNeed(k), '#80ffb0');
+          text(
+            P.trainLeft[k] > 0
+              ? `${P.trainLeft[k]} more this chapter`
+              : 'done for this chapter',
+            440,
+            y + 27,
+            9,
+            '#aaa',
+            'left',
+            false,
+          );
+        });
+      }
+      function drawEquipTab() {
+        const picking = MENU.pick >= 0,
+          slot = SLOTS[MENU.row][0];
+        SLOTS.forEach(([s, label, type], i) => {
+          const it = ITEMS[P.equip[s]],
+            y = rowY(i),
+            color = it ? RARITY[it.rarity][1] : '#4a4468';
+          if (i === MENU.row)
+            text('>', 44, y, 14, picking ? '#8a84a8' : '#ffe050');
+          itemIcon(56, y - 14, type, color);
+          text(label, 84, y, 9, '#aaa');
+          text(it ? it.name : '-', 138, y, 13, color);
+        });
+        text(`Bag ${bagCount()}/${BAG_MAX}`, 664, 86, 10, '#aaa', 'right');
+        if (!picking) return drawDetail(ITEMS[P.equip[slot]]);
+        const c = fits(slot),
+          id = c[MENU.pick];
+        drawList(c, MENU.pick, 372, (r) =>
+          r
+            ? [
+                ITEMS[r].name,
+                RARITY[ITEMS[r].rarity][1],
+                ITEMS[r].slot,
+                P.lvl < ITEMS[r].lvl ? `Lv ${ITEMS[r].lvl}` : '',
+                BAD,
+              ]
+            : ['Take off', '#aaa', SLOTS[MENU.row][2], '', '#aaa'],
+        );
+        drawDetail(ITEMS[id || P.equip[slot]], slot, id);
+      }
+      function drawShopTab(selling) {
+        const rows = menuRows(),
+          sel = rows[MENU.row],
+          it = ITEMS[sel];
+        if (!rows.length) text('The bag is empty', 56, rowY(0), 13, '#aaa');
+        drawList(rows, MENU.row, 56, (r) => {
+          const o = ITEMS[r];
+          if (!o)
+            return [
+              'Reset spent stat points',
+              '#fff',
+              'gear',
+              `${RESPEC_COST} Z`,
+              P.zeni < RESPEC_COST ? BAD : '#ffd040',
+            ];
+          return selling
+            ? [
+                `${o.name} x${P.bag[r]}`,
+                RARITY[o.rarity][1],
+                o.slot,
+                `+${sellPrice(r)} Z`,
+                '#ffd040',
+              ]
+            : [
+                o.name,
+                RARITY[o.rarity][1],
+                o.slot,
+                `${o.price} Z`,
+                P.zeni < o.price ? BAD : '#ffd040',
+              ];
+        });
+        if (it) drawDetail(it, selling ? null : targetSlot(it), sel);
+        else {
+          drawDetail();
+          if (sel)
+            text(
+              'Hands back every stat point you spent so you can place them again.',
+              56,
+              352,
+              11,
+              '#c8c8d0',
+              'left',
+              false,
+            );
+        }
+      }
+      function drawMenu() {
+        panel(40, 34, 640, 412);
+        TABS.forEach((t, i) =>
+          text(t, TAB_X[i], 60, 14, i === MENU.tab ? '#ffe050' : '#8a84a8'),
+        );
+        text(`${P.zeni} Z`, 664, 60, 14, '#ffd040', 'right');
+        px(52, 68, 616, 2, '#4a4468');
+        if (MENU.tab === 0) drawStatusTab();
+        else if (MENU.tab === 1) drawEquipTab();
+        else drawShopTab(MENU.tab === 3);
+        text(
+          MENU.note ||
+            (MENU.pick >= 0 ? 'ENTER: equip    K: back' : HINTS[MENU.tab]),
+          W / 2,
+          436,
+          11,
+          MENU.note ? '#ffe050' : '#aaa',
+          'center',
+          !!MENU.note,
+        );
       }
       function drawTitle() {
         const g = ctx.createLinearGradient(0, 0, 0, H);
